@@ -242,10 +242,9 @@ export const Navbar = () => {
 
   const links = [
     { href: "/", label: "Inicio" },
-    { href: "/nueva-coleccion", label: "Nueva coleccion" },
+    { href: "/nueva-coleccion", label: "Colección MarcaEstilo" },
+    { href: "/productos?coleccion=coleccionmayo", label: "Marcas de Lujo" },
     { href: "/productos", label: "Ver Catalogo" },
-    { href: "/ofertas", label: "Descuentos" },
-    { href: "/blogs", label: "Blogs" },
   ];
 
   const infoSliderItems = [

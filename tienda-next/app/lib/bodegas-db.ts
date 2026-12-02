@@ -7,7 +7,9 @@ import {
   deleteDoc,
   onSnapshot,
   query,
-  orderBy
+  orderBy,
+  where,
+  updateDoc
 } from "firebase/firestore";
 
 const COLLECTION = "bodegas";
@@ -54,10 +56,32 @@ export async function eliminarBodega(id: string): Promise<void> {
 export async function crearBodegaDefault(): Promise<void> {
   try {
     const bodegas = await obtenerBodegas();
-    const existeDefault = bodegas.some(b => b.id === "technothings");
-    
+    const nombreDefault = "Coleccion MarcaEstilo";
+    const idDefault = nombreDefault.toLowerCase().replace(/\s+/g, "_");
+    const existeDefault = bodegas.some(b => b.id === idDefault);
+
     if (!existeDefault) {
-      await crearBodega("Technothings", 24);
+      // Si no existe la nueva, verificar si existe la vieja "technothings" y migrarla
+      const bodegaVieja = bodegas.find(b => b.id === "technothings");
+      if (bodegaVieja) {
+        // Migrar productos de la bodega vieja a la nueva
+        const productosSnapshot = await getDocs(
+          query(collection(db, "productos"), where("bodegaId", "==", "technothings"))
+        );
+        for (const prodDoc of productosSnapshot.docs) {
+          await updateDoc(doc(db, "productos", prodDoc.id), {
+            bodegaId: idDefault
+          });
+        }
+
+        // Crear nueva bodega con el nuevo ID
+        await crearBodega(nombreDefault, bodegaVieja.tiempoEntrega || 24);
+        // Eliminar la vieja
+        await eliminarBodega("technothings");
+      } else {
+        // Si no existe ninguna, crear la nueva
+        await crearBodega(nombreDefault, 24);
+      }
     }
   } catch (error) {
     console.error("Error al crear bodega default:", error);
