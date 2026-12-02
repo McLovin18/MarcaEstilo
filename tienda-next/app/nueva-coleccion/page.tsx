@@ -28,6 +28,7 @@ export default function NuevaColeccionPage() {
   const [loading, setLoading] = useState(true);
   const [isMounted, setIsMounted] = useState(false);
   const [bodegaNombre, setBodegaNombre] = useState("");
+  const [bodegaId, setBodegaId] = useState<string | null>(null);
   const [categorias, setCategorias] = useState<any[]>([]);
   const [hoveredCatId, setHoveredCatId] = useState<string | null>(null);
   const [isMobile, setIsMobile] = useState(false);
@@ -124,9 +125,10 @@ export default function NuevaColeccionPage() {
         // Obtener todas las bodegas y buscar la que tiene esNuevaColeccion: true
         const bodegas = await obtenerBodegas();
         const bodegaNuevaColeccion = bodegas.find(b => b.esNuevaColeccion === true);
-        
+
         if (bodegaNuevaColeccion) {
           setBodegaNombre(bodegaNuevaColeccion.nombre);
+          setBodegaId(bodegaNuevaColeccion.id);
           // Obtener productos de esa bodega
           const prods = await obtenerProductosPorBodega(bodegaNuevaColeccion.id);
           setProductos(prods || []);
@@ -134,6 +136,7 @@ export default function NuevaColeccionPage() {
           // Si no hay bodega marcada, mostrar vacío
           setProductos([]);
           setBodegaNombre("");
+          setBodegaId(null);
         }
       } catch (error) {
         console.error("Error fetching Nueva Colección:", error);
@@ -145,10 +148,47 @@ export default function NuevaColeccionPage() {
     fetchProductos();
   }, []);
 
-  // 5. Filtrado (Memoizado)
+  // 5. Filtrado de categorías según la bodega
+  const categoriasFiltradas = useMemo(() => {
+    if (!bodegaId) {
+      return categorias;
+    }
+
+    const filterCategorias = (cats: any[]): any[] => {
+      return cats
+        .filter((cat) => {
+          // Si la categoría no tiene el campo colecciones o está vacío, no mostrarla
+          if (!cat.colecciones || cat.colecciones.length === 0) {
+            return false;
+          }
+          // Si la categoría tiene la colección seleccionada, mostrarla
+          if (cat.colecciones.includes(bodegaId)) {
+            return true;
+          }
+          // Si tiene subcategorías, verificar si alguna subcategoría pertenece a la colección
+          if (cat.subcategorias && cat.subcategorias.length > 0) {
+            const hasMatchingSubcat = cat.subcategorias.some((sub: any) =>
+              sub.colecciones && sub.colecciones.length > 0 && sub.colecciones.includes(bodegaId)
+            );
+            return hasMatchingSubcat;
+          }
+          return false;
+        })
+        .map((cat) => ({
+          ...cat,
+          subcategorias: cat.subcategorias
+            ? cat.subcategorias.filter((sub: any) => sub.colecciones && sub.colecciones.length > 0 && sub.colecciones.includes(bodegaId))
+            : undefined
+        }));
+    };
+
+    return filterCategorias(categorias);
+  }, [categorias, bodegaId]);
+
+  // 6. Filtrado (Memoizado)
   const productosFiltrados = useMemo(() => {
     let filtered = [...productos];
-    
+
     // Filtro por búsqueda
     if (search.trim()) {
       const searchLower = search.toLowerCase();
@@ -157,14 +197,14 @@ export default function NuevaColeccionPage() {
         (p.descripcion?.toLowerCase() || "").includes(searchLower)
       );
     }
-    
+
     // Filtro por categoría
     if (categoriaId) {
       filtered = filtered.filter((p: any) =>
         sameCategoryId(p.categoria, categoriaId)
       );
     }
-    
+
     return filtered;
   }, [productos, search, categoriaId]);
 
@@ -229,7 +269,7 @@ export default function NuevaColeccionPage() {
     setDropdownPos(null);
   }, []);
 
-  const hoveredCat = categorias.find((c) => c.id === hoveredCatId);
+  const hoveredCat = categoriasFiltradas.find((c) => c.id === hoveredCatId);
 
   // --- Helpers de Estilo ---
   const inputCls =
@@ -276,7 +316,7 @@ export default function NuevaColeccionPage() {
         </div>
 
         {/* ── Categorías Filter - Scroll Horizontal ────────────── */}
-        {categorias.length > 0 && (
+        {categoriasFiltradas.length > 0 && (
           <div className="mb-6 relative z-50">
             <div className={`${isMobile && !hoveredCatId ? 'overflow-x-auto' : ''} ${isMobile && hoveredCatId ? 'overflow-hidden' : ''} pb-2`}>
               <div className="flex gap-2 min-w-max">
@@ -293,7 +333,7 @@ export default function NuevaColeccionPage() {
                 >
                   Todas
                 </button>
-                {categorias.map((cat) => (
+                {categoriasFiltradas.map((cat) => (
                   <div
                     key={cat.id}
                     className="relative"

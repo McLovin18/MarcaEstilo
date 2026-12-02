@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { obtenerCategorias, guardarCategoria, eliminarCategoria } from "../../lib/categorias-db";
+import { obtenerBodegas, type Bodega } from "../../lib/bodegas-db";
 
 export type Categoria = {
   id: string;
@@ -7,6 +8,7 @@ export type Categoria = {
   icono?: string;
   orden?: number;
   subcategorias?: Categoria[];
+  colecciones?: string[];
 };
 
 // Utilidad para agregar una categoría anidada en el path correcto
@@ -96,11 +98,33 @@ export default function CategoriasAdminPanel({ onCategoriasChange }: { onCategor
   const [dragOverPath, setDragOverPath] = useState<number[] | null>(null);
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
+  const [bodegas, setBodegas] = useState<Bodega[]>([]);
+  const [coleccionesDropdownOpen, setColeccionesDropdownOpen] = useState<string | null>(null);
 
   // Cargar categorías desde Firestore
   useEffect(() => {
     obtenerCategorias().then(cats => setCategorias(cats || []));
   }, []);
+
+  // Cargar bodegas
+  useEffect(() => {
+    obtenerBodegas().then(setBodegas).catch(err => console.error("Error cargando bodegas:", err));
+  }, []);
+
+  // Cerrar dropdown de colecciones al hacer clic fuera
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (coleccionesDropdownOpen) {
+        const target = e.target as HTMLElement;
+        if (!target.closest('.colecciones-dropdown-container')) {
+          setColeccionesDropdownOpen(null);
+        }
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [coleccionesDropdownOpen]);
 
   // Notificar cambios
   useEffect(() => {
@@ -109,7 +133,7 @@ export default function CategoriasAdminPanel({ onCategoriasChange }: { onCategor
 
   const agregarCategoria = async () => {
     if (!nuevaCategoria.trim()) return;
-    const nueva: Categoria = { id: Date.now().toString(), nombre: nuevaCategoria, icono: nuevoIcono.trim() || undefined, orden: categorias.length, subcategorias: [] };
+    const nueva: Categoria = { id: Date.now().toString(), nombre: nuevaCategoria, icono: nuevoIcono.trim() || undefined, orden: categorias.length, subcategorias: [], colecciones: [] };
     await guardarCategoria(nueva);
     setCategorias(prev => [...prev, nueva]);
     setNuevaCategoria("");
@@ -200,6 +224,44 @@ export default function CategoriasAdminPanel({ onCategoriasChange }: { onCategor
     setEditingName("");
   };
 
+  const handleToggleColeccion = async (path: number[], bodegaId: string, level: number) => {
+    setCategorias(prev => {
+      const copy = JSON.parse(JSON.stringify(prev)) as Categoria[];
+
+      let targetCat: Categoria;
+      if (level === 1) {
+        targetCat = copy[path[0]];
+      } else {
+        let pointer = copy;
+        for (let i = 0; i < path.length - 1; i++) {
+          pointer = pointer[path[i]].subcategorias || [];
+        }
+        targetCat = pointer[path[path.length - 1]];
+      }
+
+      // Inicializar colecciones si no existe
+      if (!targetCat.colecciones) {
+        targetCat.colecciones = [];
+      }
+
+      const index = targetCat.colecciones.indexOf(bodegaId);
+      if (index === -1) {
+        targetCat.colecciones.push(bodegaId);
+      } else {
+        targetCat.colecciones.splice(index, 1);
+      }
+
+      // Guardar en Firestore
+      if (level === 1) {
+        guardarCategoria(copy[path[0]]);
+      } else {
+        guardarCategoria(copy[path[0]]);
+      }
+
+      return copy;
+    });
+  };
+
   const renderCategorias = (cats: Categoria[], nivel = 1, parentPath: number[] = []): JSX.Element => (
     <ul className={nivel === 1 ? "mb-4 space-y-1" : "mt-2 space-y-1"} style={{ marginLeft: nivel > 1 ? `${(nivel - 1) * 1.5}rem` : 0 }}>
       {cats.map((cat, idx) => {
@@ -285,6 +347,46 @@ export default function CategoriasAdminPanel({ onCategoriasChange }: { onCategor
               ) : (
                 <>
                   <span className="font-semibold text-black flex-1">{cat.nombre}</span>
+
+                  {/* Dropdown de colecciones */}
+                  <div className="relative colecciones-dropdown-container">
+                    <button
+                      onClick={() => setColeccionesDropdownOpen(coleccionesDropdownOpen === key ? null : key)}
+                      className="text-xs px-3 py-1.5 rounded border transition-colors flex items-center gap-1 bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
+                      type="button"
+                    >
+                      <span className="material-icons-round text-sm">collections</span>
+                      Colecciones
+                      {cat.colecciones && cat.colecciones.length > 0 && (
+                        <span className="bg-purple-600 text-white text-xs px-1.5 rounded-full ml-1">
+                          {cat.colecciones.length}
+                        </span>
+                      )}
+                      <span className="material-icons-round text-sm">
+                        {coleccionesDropdownOpen === key ? "expand_less" : "expand_more"}
+                      </span>
+                    </button>
+
+                    {coleccionesDropdownOpen === key && (
+                      <div className="absolute top-full left-0 mt-1 bg-white border border-gray-300 rounded-lg shadow-lg z-50 min-w-[200px] p-2">
+                        {bodegas.map((bodega) => (
+                          <label
+                            key={bodega.id}
+                            className="flex items-center gap-2 px-2 py-1.5 hover:bg-gray-50 rounded cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={cat.colecciones?.includes(bodega.id) || false}
+                              onChange={() => handleToggleColeccion(path, bodega.id, nivel)}
+                              className="w-4 h-4 text-purple-600 rounded"
+                            />
+                            <span className="text-sm text-gray-700">{bodega.nombre}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   <button
                     className="text-xs bg-yellow-100 text-yellow-700 px-2 py-1 rounded hover:bg-yellow-200 flex-shrink-0"
                     onClick={() => {
@@ -309,10 +411,11 @@ export default function CategoriasAdminPanel({ onCategoriasChange }: { onCategor
                       onClick={async () => {
                         const nombre = prompt(`Nombre de la ${nivel === 1 ? "subcategoría" : "subsubcategoría"} para ${cat.nombre}`);
                         if (nombre && nombre.trim()) {
-                          const newCat = addNestedCategoria(categorias, path, { 
-                            id: Date.now().toString(), 
-                            nombre, 
-                            subcategorias: nivel === 1 ? [] : undefined 
+                          const newCat = addNestedCategoria(categorias, path, {
+                            id: Date.now().toString(),
+                            nombre,
+                            subcategorias: nivel === 1 ? [] : undefined,
+                            colecciones: []
                           });
                           setCategorias(newCat);
                           await guardarCategoria(newCat[path[0]]);

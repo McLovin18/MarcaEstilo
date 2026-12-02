@@ -17,6 +17,7 @@ import {
   productMatchesSubcategoria,
   productMatchesSubsubcategoria,
 } from "../lib/categorias-db";
+import { obtenerBodegas, type Bodega } from "../lib/bodegas-db";
 import { useUser } from "../context/UserContext";
 import { collection, query, onSnapshot } from "firebase/firestore";
 import { db } from "../lib/firebase";
@@ -106,6 +107,8 @@ export default function ProductsByCategoryPage({ routeCategory = "" }: { routeCa
   const [showPrecio, setShowPrecio] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [categorias, setCategorias] = useState<any[]>([]);
+  const [bodegas, setBodegas] = useState<Bodega[]>([]);
+  const [selectedBodega, setSelectedBodega] = useState<string | null>(null);
   const [hoveredCatId, setHoveredCatId] = useState<string | null>(null);
   const [isMobile, setIsMobile] = useState(false);
   const categoriesScrollRef = useRef<HTMLDivElement>(null);
@@ -179,7 +182,7 @@ export default function ProductsByCategoryPage({ routeCategory = "" }: { routeCa
         : "/products-by-category";
       router.replace(url, { scroll: false });
     },
-    [router]
+    [router, categorias]
   );
 
   const selectTodas = useCallback(() => {
@@ -196,6 +199,11 @@ export default function ProductsByCategoryPage({ routeCategory = "" }: { routeCa
       try {
         const all = await obtenerProductos();
         let prods = all;
+
+        // Filtrar por bodega si se seleccionó una colección
+        if (selectedBodega) {
+          prods = prods.filter((p) => p.bodegaId === selectedBodega);
+        }
 
         if (categoriaId && categorias.length > 0) {
           prods = prods.filter((p) =>
@@ -238,7 +246,7 @@ export default function ProductsByCategoryPage({ routeCategory = "" }: { routeCa
       }
     }
     fetchProductos();
-  }, [categoriaId, subcategoriaId, subsubcategoriaId, categorias]);
+  }, [categoriaId, subcategoriaId, subsubcategoriaId, categorias, selectedBodega]);
 
   // 2.5. Cargar categorías
   useEffect(() => {
@@ -252,6 +260,58 @@ export default function ProductsByCategoryPage({ routeCategory = "" }: { routeCa
     return () => unsubscribe();
   }, []);
 
+  // 2.6. Cargar bodegas
+  useEffect(() => {
+    obtenerBodegas().then(setBodegas).catch(err => console.error("Error cargando bodegas:", err));
+  }, []);
+
+  // 2.7. Filtrar categorías según la colección seleccionada
+  const categoriasFiltradas = useMemo(() => {
+    if (!selectedBodega) {
+      return categorias;
+    }
+
+    const filterCategorias = (cats: any[]): any[] => {
+      return cats
+        .filter((cat) => {
+          // Si la categoría no tiene el campo colecciones o está vacío, no mostrarla
+          if (!cat.colecciones || cat.colecciones.length === 0) {
+            return false;
+          }
+          // Si la categoría tiene la colección seleccionada, mostrarla
+          if (cat.colecciones.includes(selectedBodega)) {
+            return true;
+          }
+          // Si tiene subcategorías, verificar si alguna subcategoría pertenece a la colección
+          if (cat.subcategorias && cat.subcategorias.length > 0) {
+            const hasMatchingSubcat = cat.subcategorias.some((sub: any) =>
+              sub.colecciones && sub.colecciones.length > 0 && sub.colecciones.includes(selectedBodega)
+            );
+            return hasMatchingSubcat;
+          }
+          return false;
+        })
+        .map((cat) => ({
+          ...cat,
+          subcategorias: cat.subcategorias
+            ? cat.subcategorias.filter((sub: any) => sub.colecciones && sub.colecciones.length > 0 && sub.colecciones.includes(selectedBodega))
+            : undefined
+        }));
+    };
+
+    return filterCategorias(categorias);
+  }, [categorias, selectedBodega]);
+
+  // Resetear categoría cuando cambia la colección
+  useEffect(() => {
+    if (selectedBodega) {
+      setFilterCat("");
+      setFilterSub("");
+      setFilterSubsub("");
+      router.replace("/products-by-category", { scroll: false });
+    }
+  }, [selectedBodega, router]);
+
   // 3. Filtrado y orden (Memoizado)
   const productosFiltrados = useMemo(() => {
     // Usar URL params primero, luego estado local como fallback
@@ -263,6 +323,9 @@ export default function ProductsByCategoryPage({ routeCategory = "" }: { routeCa
     
     const filtered = productos
       .filter((p: any) => {
+        // Filtrado por colección/bodega
+        if (selectedBodega && p.bodegaId !== selectedBodega) return false;
+
         // Filtrado estricto por ID
         if (categoriaId && categorias.length > 0) {
           if (!productMatchesCategoria(p, categoriaId, categorias)) return false;
@@ -313,7 +376,7 @@ export default function ProductsByCategoryPage({ routeCategory = "" }: { routeCa
         return (new Date(b.createdAt).getTime() || 0) - (new Date(a.createdAt).getTime() || 0);
       });
     return filtered;
-  }, [productos, categoriaId, subcategoriaId, subsubcategoriaId, categorias, search, precioMin, precioMax, orden, urlMinPrice, urlMaxPrice]);
+  }, [productos, categoriaId, subcategoriaId, subsubcategoriaId, categorias, search, precioMin, precioMax, orden, urlMinPrice, urlMaxPrice, selectedBodega]);
 
   const hasFilters = !!(search || precioMin || precioMax || orden !== "newest");
 
@@ -390,7 +453,7 @@ export default function ProductsByCategoryPage({ routeCategory = "" }: { routeCa
     setDropdownPos(null);
   }, []);
 
-  const hoveredCat = categorias.find((c) => c.id === hoveredCatId);
+  const hoveredCat = categoriasFiltradas.find((c) => c.id === hoveredCatId);
 
   // --- Helpers de Estilo ---
   const chip = (active: boolean) =>
@@ -445,6 +508,35 @@ export default function ProductsByCategoryPage({ routeCategory = "" }: { routeCa
 
         {/* Filtros horizontales */}
         <div className=" dark:bg-white/3 border border-slate-200 dark:border-white/10 rounded-2xl px-4 py-3.5 mb-5 space-y-3 shadow-sm">
+          {/* Selector de colecciones */}
+          {bodegas.length > 0 && (
+            <div className="flex flex-wrap gap-2 items-center mb-2">
+              <span className="text-xs text-slate-400 dark:text-white/50 font-medium">Colección:</span>
+              <button
+                onClick={() => setSelectedBodega(null)}
+                className={`px-3 py-1.5 rounded-full border text-xs font-medium transition-all cursor-pointer select-none whitespace-nowrap ${
+                  !selectedBodega
+                    ? "bg-black border-black text-white shadow-sm"
+                    : "bg-white border-slate-300 text-slate-900 hover:border-black/60 hover:shadow-sm"
+                }`}
+              >
+                Todas
+              </button>
+              {bodegas.map((bodega) => (
+                <button
+                  key={bodega.id}
+                  onClick={() => setSelectedBodega(bodega.id)}
+                  className={`px-3 py-1.5 rounded-full border text-xs font-medium transition-all cursor-pointer select-none whitespace-nowrap ${
+                    selectedBodega === bodega.id
+                      ? "bg-black border-black text-white shadow-sm"
+                      : "bg-white border-slate-300 text-slate-900 hover:border-black/60 hover:shadow-sm"
+                  }`}
+                >
+                  {bodega.nombre}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="flex flex-wrap gap-2 items-center">
             <div className="relative flex-1 min-w-40 max-w-[min(75vw,300px)] sm:max-w-sm">
               <span className="material-icons-round absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-white/30 text-[17px] pointer-events-none">
@@ -470,7 +562,7 @@ export default function ProductsByCategoryPage({ routeCategory = "" }: { routeCa
 
 
                 {/* Categorías */}
-        {categorias.length > 0 && (
+        {categoriasFiltradas.length > 0 && (
           <div className="mb-6 relative z-50">
             <div className={`${isMobile && !hoveredCatId ? 'overflow-x-auto' : ''} ${isMobile && hoveredCatId ? 'overflow-hidden' : ''} pb-2`}>
               <div className="flex gap-2 min-w-max">
@@ -485,7 +577,7 @@ export default function ProductsByCategoryPage({ routeCategory = "" }: { routeCa
                 >
                   Todas
                 </button>
-                {categorias.map((cat) => (
+                {categoriasFiltradas.map((cat) => (
                   <div
                     key={cat.id}
                     className="relative"

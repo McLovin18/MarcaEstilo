@@ -277,6 +277,52 @@ export default function ProductosPage() {
     setIsAuthenticated(loggedIn);
   }, []);
 
+  // Filtrar categorías según la bodega seleccionada
+  const categoriasFiltradas = useMemo(() => {
+    if (!selectedBodega) {
+      return categorias;
+    }
+
+    const filterCategorias = (cats: any[]): any[] => {
+      return cats
+        .filter((cat) => {
+          // Si la categoría no tiene el campo colecciones o está vacío, no mostrarla
+          if (!cat.colecciones || cat.colecciones.length === 0) {
+            return false;
+          }
+          // Si la categoría tiene la colección seleccionada, mostrarla
+          if (cat.colecciones.includes(selectedBodega.id)) {
+            return true;
+          }
+          // Si tiene subcategorías, verificar si alguna subcategoría pertenece a la colección
+          if (cat.subcategorias && cat.subcategorias.length > 0) {
+            const hasMatchingSubcat = cat.subcategorias.some((sub: any) =>
+              sub.colecciones && sub.colecciones.length > 0 && sub.colecciones.includes(selectedBodega.id)
+            );
+            return hasMatchingSubcat;
+          }
+          return false;
+        })
+        .map((cat) => ({
+          ...cat,
+          subcategorias: cat.subcategorias
+            ? cat.subcategorias.filter((sub: any) => sub.colecciones && sub.colecciones.length > 0 && sub.colecciones.includes(selectedBodega.id))
+            : undefined
+        }));
+    };
+
+    return filterCategorias(categorias);
+  }, [categorias, selectedBodega]);
+
+  // Resetear filtros de categoría cuando cambia la bodega
+  useEffect(() => {
+    if (selectedBodega) {
+      setFilterCat("");
+      setFilterSub("");
+      setFilterSubsub("");
+    }
+  }, [selectedBodega]);
+
   const productosFiltrados = useMemo(() => {
     return productos
       .filter((p: any) => {
@@ -431,7 +477,7 @@ export default function ProductosPage() {
     setDropdownPos(null);
   }, []);
 
-  const hoveredCat = categorias.find((c) => c.id === hoveredCatId);
+  const hoveredCat = categoriasFiltradas.find((c) => c.id === hoveredCatId);
 
   const inputCls =
     "px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 text-sm text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-white/30 focus:outline-none focus:ring-2 focus:ring-[#e8c862] transition-all";
@@ -608,7 +654,7 @@ export default function ProductosPage() {
           </div>
 
           {/* Categorías */}
-          {categorias.length > 0 && (
+          {categoriasFiltradas.length > 0 && (
             <div className="mb-6 relative z-50">
               <div className={`${isMobile && !hoveredCatId ? 'overflow-x-auto' : ''} ${isMobile && hoveredCatId ? 'overflow-hidden' : ''} pb-2`}>
                 <div className="flex gap-2 min-w-max">
@@ -623,7 +669,7 @@ export default function ProductosPage() {
                   >
                     Todas
                   </button>
-                  {categorias.map((cat) => (
+                  {categoriasFiltradas.map((cat) => (
                     <div
                       key={cat.id}
                       className="relative"
