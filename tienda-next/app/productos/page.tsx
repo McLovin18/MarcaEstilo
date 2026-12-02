@@ -47,6 +47,11 @@ export default function ProductosPage() {
   // Si ya viene una colección en la URL no mostramos el selector de entrada
   const [showBodegaSelector, setShowBodegaSelector] = useState(!coleccionFromUrl);
   const [bodegasLoaded, setBodegasLoaded] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     setFilterCat(categoriaFromUrl);
@@ -147,7 +152,15 @@ export default function ProductosPage() {
 
   // Manejar selección de bodega desde URL
   useEffect(() => {
-    if (!coleccionFromUrl || !bodegasLoaded) return;
+    if (!bodegasLoaded) return;
+
+    if (!coleccionFromUrl) {
+      // No hay colección en la URL: limpiar selección y mostrar modal
+      setSelectedBodega(null);
+      setShowBodegaSelector(true);
+      return;
+    }
+
     const bodega = bodegas.find((b) => b.id === coleccionFromUrl);
     if (bodega) {
       setSelectedBodega(bodega);
@@ -426,17 +439,30 @@ export default function ProductosPage() {
   return (
     <div className="min-h-screen flex flex-col bg-black dark:bg-black text-slate-900 dark:text-white transition-colors">
       {/* ───────── Modal: Seleccione una colección (encima del catálogo borroso) ───────── */}
-      {showBodegaSelector && (
+      {mounted && showBodegaSelector && (
         <div
           className="fixed inset-0 z-40 flex items-center justify-center p-4 sm:p-6 bg-black/40 backdrop-blur-[2px] animate-in fade-in duration-500"
           role="dialog"
           aria-modal="true"
           aria-labelledby="titulo-colecciones"
+          onClick={() => setShowBodegaSelector(false)}
         >
-          <div className="relative w-full max-w-lg animate-in zoom-in-95 slide-in-from-bottom-6 duration-700">
+          <div
+            className="relative w-full max-w-lg animate-in zoom-in-95 slide-in-from-bottom-6 duration-700"
+            onClick={(e) => e.stopPropagation()}
+          >
             {/* Resplandor dorado detrás de la tarjeta */}
             <div className="pointer-events-none absolute -inset-px rounded-[28px] bg-gradient-to-b from-[#e8c862]/50 via-white/10 to-transparent opacity-80" />
             <div className="pointer-events-none absolute -top-20 left-1/2 h-40 w-3/4 -translate-x-1/2 rounded-full bg-[#e8c862]/25 blur-3xl" />
+
+            {/* Botón de cierre X */}
+            <button
+              onClick={() => setShowBodegaSelector(false)}
+              className="absolute -top-3 -left-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-neutral-900 border border-white/20 text-white shadow-lg hover:bg-neutral-800 transition-colors"
+              aria-label="Cerrar modal"
+            >
+              <span className="material-icons-round text-xl">close</span>
+            </button>
 
             <div className="relative rounded-[28px] border border-white/10 bg-neutral-950/85 backdrop-blur-2xl shadow-2xl shadow-black/60 px-5 py-7 sm:px-8 sm:py-9">
               {/* Encabezado */}
@@ -551,7 +577,7 @@ export default function ProductosPage() {
               className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-white/10 border border-slate-200 dark:border-white/20 text-slate-900 dark:text-white text-sm font-medium hover:bg-slate-100 dark:hover:bg-white/20 transition-all"
             >
               <span className="material-icons-round text-lg">swap_horiz</span>
-              Cambiar colección
+              {selectedBodega ? "Cambiar colección" : "Seleccionar colección"}
             </button>
           </div>
 
