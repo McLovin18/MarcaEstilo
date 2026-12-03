@@ -48,7 +48,6 @@ export default function ProductosPage() {
   const [showBodegaSelector, setShowBodegaSelector] = useState(false);
   const [bodegasLoaded, setBodegasLoaded] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [checkedLocalStorage, setCheckedLocalStorage] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -156,24 +155,7 @@ export default function ProductosPage() {
     if (!bodegasLoaded) return;
 
     if (!coleccionFromUrl) {
-      // No hay colección en la URL: verificar localStorage
-      if (!checkedLocalStorage) {
-        const savedColeccion = localStorage.getItem('selectedColeccion');
-        if (savedColeccion) {
-          const bodega = bodegas.find((b) => b.id === savedColeccion);
-          if (bodega) {
-            setSelectedBodega(bodega);
-            setShowBodegaSelector(false);
-            // Actualizar la URL para reflejar la selección guardada
-            const url = `/productos?coleccion=${encodeURIComponent(savedColeccion)}`;
-            router.replace(url, { scroll: false });
-            setCheckedLocalStorage(true);
-            return;
-          }
-        }
-        setCheckedLocalStorage(true);
-      }
-      // No hay colección en URL ni en localStorage: mostrar modal
+      // No hay colección en la URL: mostrar modal
       setSelectedBodega(null);
       setShowBodegaSelector(true);
       return;
@@ -183,14 +165,12 @@ export default function ProductosPage() {
     if (bodega) {
       setSelectedBodega(bodega);
       setShowBodegaSelector(false);
-      // Guardar en localStorage
-      localStorage.setItem('selectedColeccion', bodega.id);
     } else {
       // La colección de la URL no existe: pedimos que elija una
       setSelectedBodega(null);
       setShowBodegaSelector(true);
     }
-  }, [coleccionFromUrl, bodegas, bodegasLoaded, checkedLocalStorage, router]);
+  }, [coleccionFromUrl, bodegas, bodegasLoaded]);
 
   const selectCategoria = useCallback(
     (catId: string) => {
@@ -223,7 +203,6 @@ export default function ProductosPage() {
   const selectBodega = useCallback((bodega: Bodega) => {
     setSelectedBodega(bodega);
     setShowBodegaSelector(false);
-    localStorage.setItem('selectedColeccion', bodega.id);
     const url = `/productos?coleccion=${encodeURIComponent(bodega.id)}`;
     router.replace(url, { scroll: false });
   }, [router]);
@@ -231,7 +210,6 @@ export default function ProductosPage() {
   const changeBodega = useCallback(() => {
     setShowBodegaSelector(true);
     setSelectedBodega(null);
-    localStorage.removeItem('selectedColeccion');
     router.replace("/productos", { scroll: false });
   }, [router]);
 
