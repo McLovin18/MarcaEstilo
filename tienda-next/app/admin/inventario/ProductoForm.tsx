@@ -18,6 +18,7 @@ type Producto = {
   hasVariations?: boolean;
   stockVariants?: StockVariant[];
   variationAttributeIds?: string[];
+  variationValuePrices?: Record<string, number>;
   precio: string;
   descuento?: number;
   categoria: string;
@@ -72,6 +73,8 @@ export default function ProductoForm({ initialData = null, onSave, onCancel }: P
   const [hoveredImageIdx, setHoveredImageIdx] = useState<number | null>(null);
   const [atributos, setAtributos] = useState<any[]>([]);
   const [selectedAttributeIds, setSelectedAttributeIds] = useState<string[]>(initialData?.variationAttributeIds || []);
+  const [variationValuePrices, setVariationValuePrices] = useState<Record<string, number>>({}); // Format: "attrId:value" -> price
+  const [editingValuePrice, setEditingValuePrice] = useState<string | null>(null); // Format: "attrId:value"
 
   function getVariantKey(attributes: Record<string, string>) {
     return Object.keys(attributes)
@@ -149,6 +152,13 @@ export default function ProductoForm({ initialData = null, onSave, onCancel }: P
   useEffect(() => {
     obtenerAtributos().then(setAtributos).catch(err => console.error(err));
   }, []);
+
+  // Cargar precios de valores cuando se edita un producto existente
+  useEffect(() => {
+    if (initialData?.variationValuePrices) {
+      setVariationValuePrices(initialData.variationValuePrices);
+    }
+  }, [initialData]);
 
   useEffect(() => {
     if (!hasVariations) return;
@@ -814,11 +824,66 @@ export default function ProductoForm({ initialData = null, onSave, onCancel }: P
                             </button>
                           </div>
                           <div className="flex flex-wrap gap-1.5">
-                            {(attr.valores || []).map((value: string) => (
-                              <span key={value} className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-600">
-                                {value}
-                              </span>
-                            ))}
+                            {(attr.valores || []).map((value: string) => {
+                              const valueKey = `${attr.id}:${value}`;
+                              const isEditing = editingValuePrice === valueKey;
+                              const hasPrice = variationValuePrices[valueKey] !== undefined && variationValuePrices[valueKey] !== null;
+
+                              return (
+                                <div key={value} className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingValuePrice(editingValuePrice === valueKey ? null : valueKey)}
+                                    className={`inline-flex items-center rounded-full border px-2 py-1 text-[11px] font-medium transition-colors ${
+                                      hasPrice
+                                        ? "bg-purple-100 border-purple-300 text-purple-700"
+                                        : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+                                    }`}
+                                  >
+                                    {value}
+                                    {hasPrice && (
+                                      <span className="ml-1 text-[10px] font-bold">
+                                        +${variationValuePrices[valueKey]}
+                                      </span>
+                                    )}
+                                  </button>
+
+                                  {isEditing && (
+                                    <div className="flex items-center gap-1 bg-white border border-slate-300 rounded-lg px-2 py-1 shadow-md">
+                                      <span className="text-[10px] text-slate-500">Precio:</span>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        className="w-16 text-[11px] border-none outline-none text-slate-900"
+                                        placeholder="0"
+                                        value={variationValuePrices[valueKey] ?? ""}
+                                        onChange={(e) => {
+                                          const val = e.target.value === "" ? null : Number(e.target.value);
+                                          setVariationValuePrices(prev => ({
+                                            ...prev,
+                                            [valueKey]: val
+                                          }));
+                                        }}
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setVariationValuePrices(prev => {
+                                            const copy = { ...prev };
+                                            delete copy[valueKey];
+                                            return copy;
+                                          });
+                                        }}
+                                        className="text-[10px] text-rose-500 hover:text-rose-700"
+                                      >
+                                        ✕
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
                             {(attr.valores || []).length === 0 ? (
                               <span className="text-xs text-amber-600">Esta variable aún no tiene valores.</span>
                             ) : null}
@@ -833,21 +898,26 @@ export default function ProductoForm({ initialData = null, onSave, onCancel }: P
               {stockVariants.length > 0 && (
                 <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                   <div className="border-b border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700">Variaciones generadas</div>
-                  <div className="grid items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-black md:grid-cols-[minmax(0,1.8fr)_90px_90px_52px]">
+                  <div className="grid items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-black md:grid-cols-[minmax(0,1.8fr)_90px_52px]">
                     <div>Variación</div>
                     <div>Stock</div>
-                    <div>Precio</div>
                     <div className="md:justify-self-end">Acción</div>
                   </div>
                   <div className="divide-y divide-slate-200">
                     {stockVariants.map((variant, idx) => (
-                      <div key={`${variant.label || idx}-${idx}`} className="grid items-center gap-2 px-3 py-2 md:grid-cols-[minmax(0,1.8fr)_90px_90px_52px]">
+                      <div key={`${variant.label || idx}-${idx}`} className="grid items-center gap-2 px-3 py-2 md:grid-cols-[minmax(0,1.8fr)_90px_52px]">
                         <div className="min-w-0">
                           <div className="truncate text-sm font-medium leading-none text-slate-900">{variant.label || `Variación ${idx + 1}`}</div>
-                          <div className="truncate text-[10px] leading-none text-slate-500">{variant.attributes ? Object.entries(variant.attributes).map(([attrId, value]) => {
-                            const name = atributos.find((item: any) => item.id === attrId)?.nombre || attrId;
-                            return `${name}: ${value}`;
-                          }).join(" · ") : ""}</div>
+                          <div className="truncate text-[10px] leading-none text-slate-500">
+                            {variant.attributes ? Object.entries(variant.attributes).map(([attrId, value], i) => {
+                              const name = atributos.find((item: any) => item.id === attrId)?.nombre || attrId;
+                              return (
+                                <span key={attrId}>
+                                  {i > 0 && " · "}{name}: <span className="font-bold">{value}</span>
+                                </span>
+                              );
+                            }) : ""}
+                          </div>
                         </div>
 
                         <label className="block">
@@ -857,18 +927,6 @@ export default function ProductoForm({ initialData = null, onSave, onCancel }: P
                             className="h-8 w-full rounded-xl border border-slate-300 bg-white px-2 text-sm text-black caret-black placeholder:text-black/60 focus:border-black focus:outline-none focus:ring-1 focus:ring-black"
                             value={variant.cantidad}
                             onChange={(e) => updateVariantCantidad(idx, Number(e.target.value))}
-                          />
-                        </label>
-
-                        <label className="block">
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            className="h-8 w-full rounded-xl border border-slate-300 bg-white px-2 text-sm text-black caret-black placeholder:text-black/60 focus:border-black focus:outline-none focus:ring-1 focus:ring-black"
-                            value={variant.precio ?? ""}
-                            onChange={(e) => updateVariantPrecio(idx, e.target.value)}
-                            placeholder="Opcional"
                           />
                         </label>
 
@@ -1274,6 +1332,7 @@ export default function ProductoForm({ initialData = null, onSave, onCancel }: P
         hasVariations,
         stockVariants: hasVariations ? stockVariants : undefined,
         variationAttributeIds: hasVariations ? selectedAttributeIds : [],
+        variationValuePrices: hasVariations ? variationValuePrices : undefined,
         precio,
         descuento: descuento !== "" ? Number(descuento) : undefined,
         categoria,
@@ -1294,6 +1353,8 @@ export default function ProductoForm({ initialData = null, onSave, onCancel }: P
         setHasVariations(false);
         setStockVariants([]);
         setSelectedAttributeIds([]);
+        setVariationValuePrices({});
+        setEditingValuePrice(null);
         setPrecio("");
         setDescuento("");
         setCategoria("");

@@ -163,9 +163,31 @@ export function buildOrderProductLine(item: CheckoutRequestItem, productData: an
     );
   }
 
-  const variantBasePrice = variantMatch
-    ? Number(variant?.precio ?? productData?.precio ?? 0)
-    : Number(productData?.precio ?? 0);
+  // Calcular precio base - soportar precios por valor de variación
+  let variantBasePrice = Number(productData?.precio ?? 0);
+
+  // Si hay variaciones dinámicas seleccionadas, sumar precios de valores
+  const selectedVariations = normalizeSelectedVariations(item);
+  const variationAttributeIds = Array.isArray(item?.variationAttributeIds) ? item.variationAttributeIds : [];
+
+  if (selectedVariations && variationAttributeIds.length > 0) {
+    const variationValuePrices = productData?.variationValuePrices || {};
+    variationAttributeIds.forEach((attrId: string) => {
+      const selectedValue = selectedVariations[attrId];
+      if (selectedValue) {
+        const valueKey = `${attrId}:${selectedValue}`;
+        if (variationValuePrices[valueKey]) {
+          variantBasePrice += Number(variationValuePrices[valueKey]);
+        }
+      }
+    });
+  }
+
+  // Si hay precio específico de variante (legacy), usarlo como base
+  // Si no, usar el precio calculado
+  if (variant?.precio !== undefined) {
+    variantBasePrice = Number(variant.precio);
+  }
 
   const { basePrice, discount, hasDiscount, finalPrice } = getCatalogPricing({
     ...productData,

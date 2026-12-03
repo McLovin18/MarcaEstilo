@@ -20,11 +20,12 @@ export interface Bodega {
   tiempoEntrega: number; // en horas laborales (12 o 72)
   esNuevaColeccion?: boolean;
   createdAt?: Date;
+  orden?: number;
 }
 
 export async function obtenerBodegas(): Promise<Bodega[]> {
   const snapshot = await getDocs(
-    query(collection(db, COLLECTION), orderBy("nombre", "asc"))
+    query(collection(db, COLLECTION), orderBy("orden", "asc"))
   );
   return snapshot.docs.map(doc => ({
     id: doc.id,
@@ -34,9 +35,13 @@ export async function obtenerBodegas(): Promise<Bodega[]> {
 
 export async function crearBodega(nombre: string, tiempoEntrega: number = 24): Promise<void> {
   const id = nombre.toLowerCase().replace(/\s+/g, "_");
+  // Obtener el orden más alto actual
+  const bodegasActuales = await obtenerBodegas();
+  const maxOrden = bodegasActuales.length > 0 ? Math.max(...bodegasActuales.map(b => b.orden || 0)) : -1;
   await setDoc(doc(db, COLLECTION, id), {
     nombre,
     tiempoEntrega,
+    orden: maxOrden + 1,
     createdAt: new Date()
   });
 }
@@ -107,7 +112,7 @@ export async function setNuevaColeccion(bodegaId: string): Promise<void> {
 // Listener para cambios en tiempo real
 export function escucharBodegas(callback: (bodegas: Bodega[]) => void) {
   const unsub = onSnapshot(
-    query(collection(db, COLLECTION), orderBy("nombre", "asc")),
+    query(collection(db, COLLECTION), orderBy("orden", "asc")),
     (snapshot) => {
       const bodegas = snapshot.docs.map(doc => ({
         id: doc.id,
@@ -117,4 +122,47 @@ export function escucharBodegas(callback: (bodegas: Bodega[]) => void) {
     }
   );
   return unsub;
+}
+
+// Función para actualizar el orden de una bodega
+export async function actualizarOrdenBodega(id: string, orden: number): Promise<void> {
+  await updateDoc(doc(db, COLLECTION, id), { orden });
+}
+
+// Función para reordenar todas las bodegas
+export async function reordenarBodegas(bodegas: Bodega[]): Promise<void> {
+  // Actualizar el orden de cada bodega
+  await Promise.all(
+    bodegas.map((bodega, index) =>
+      actualizarOrdenBodega(bodega.id, index)
+    )
+  );
+}
+
+// Función para migrar bodegas existentes asignando órdenes
+export async function migrarOrdenBodegas(): Promise<void> {
+  try {
+    const snapshot = await getDocs(collection(db, COLLECTION));
+    const bodegas = snapshot.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data()
+    } as Bodega));
+
+    // Filtrar bodegas que no tienen orden
+    const bodegasSinOrden = bodegas.filter(b => b.orden === undefined);
+
+    if (bodegasSinOrden.length > 0) {
+      // Obtener el orden máximo actual
+      const maxOrden = bodegas.length > 0 ? Math.max(...bodegas.map(b => b.orden || 0)) : -1;
+
+      // Asignar órdenes a las bodegas que no tienen
+      await Promise.all(
+        bodegasSinOrden.map((bodega, index) =>
+          actualizarOrdenBodega(bodega.id, maxOrden + 1 + index)
+        )
+      );
+    }
+  } catch (error) {
+    console.error("Error migrando orden de bodegas:", error);
+  }
 }

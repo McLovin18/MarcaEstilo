@@ -8,6 +8,8 @@ import {
   eliminarBodega,
   escucharBodegas,
   setNuevaColeccion,
+  reordenarBodegas,
+  migrarOrdenBodegas,
   type Bodega
 } from "../../lib/bodegas-db";
 
@@ -19,10 +21,15 @@ export default function BodegasAdminPanel() {
   const [formData, setFormData] = useState({ nombre: "", tiempoEntrega: 24 });
   const [error, setError] = useState("");
   const [settingNuevaColeccion, setSettingNuevaColeccion] = useState(false);
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
   // Cargar bodegas con listener en tiempo real
   useEffect(() => {
     setLoading(true);
+    // Migrar bodegas existentes para asegurar que tengan orden
+    migrarOrdenBodegas().catch(err => console.error("Error en migración:", err));
+
     const unsub = escucharBodegas((data) => {
       setBodegas(data);
       setLoading(false);
@@ -90,13 +97,61 @@ export default function BodegasAdminPanel() {
     }
   };
 
+  const handleDragStart = (index: number) => {
+    setDraggedIndex(index);
+  };
+
+  const handleDragOver = (index: number) => {
+    if (draggedIndex === null || draggedIndex === index) return;
+    setDragOverIndex(index);
+  };
+
+  const handleDrop = async (index: number) => {
+    if (draggedIndex === null || draggedIndex === index) {
+      setDraggedIndex(null);
+      setDragOverIndex(null);
+      return;
+    }
+
+    // Reordenar el array local
+    const newBodegas = [...bodegas];
+    const [movedItem] = newBodegas.splice(draggedIndex, 1);
+    newBodegas.splice(index, 0, movedItem);
+
+    // Actualizar los números de orden
+    const reorderedBodegas = newBodegas.map((bodega, idx) => ({
+      ...bodega,
+      orden: idx
+    }));
+
+    setBodegas(reorderedBodegas);
+
+    // Guardar en Firestore
+    try {
+      await reordenarBodegas(reorderedBodegas);
+    } catch (err) {
+      setError("Error al reordenar bodegas");
+      console.error(err);
+      // Revertir en caso de error
+      setBodegas(bodegas);
+    }
+
+    setDraggedIndex(null);
+    setDragOverIndex(null);
+  };
+
   return (
     <div className="w-full">
       {/* Encabezado */}
       <div className="flex justify-between items-center mb-6">
-        <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
-          Gestión de Bodegas
-        </h2>
+        <div>
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+            Gestión de Bodegas
+          </h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+            Arrastra las bodegas para reordenarlas. El orden se reflejará en la selección de colección en la página de productos.
+          </p>
+        </div>
         {!showForm && (
           <button
             onClick={() => setShowForm(true)}
@@ -215,49 +270,73 @@ export default function BodegasAdminPanel() {
         <div className="text-center py-12 text-slate-500">No hay bodegas creadas</div>
       ) : (
         <div className="grid gap-4">
-          {bodegas.map((bodega) => (
-            <div
-              key={bodega.id}
-              className="bg-white dark:bg-slate-800 p-4 rounded-lg border border-slate-200 dark:border-slate-700 flex justify-between items-center"
-            >
-              <div className="flex-1">
-                <h3 className="font-bold text-slate-900 dark:text-white">
-                  {bodega.nombre}
+          {bodegas.map((bodega, index) => {
+            const isDragging = draggedIndex === index;
+            const isDragOver = dragOverIndex === index;
+
+            return (
+              <div
+                key={bodega.id}
+                draggable
+                onDragStart={() => handleDragStart(index)}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  handleDragOver(index);
+                }}
+                onDrop={() => handleDrop(index)}
+                onDragLeave={() => dragOverIndex === index && setDragOverIndex(null)}
+                className={`bg-white dark:bg-slate-800 p-4 rounded-lg border border-slate-200 dark:border-slate-700 flex justify-between items-center transition-all ${
+                  isDragging ? 'opacity-50' : ''
+                } ${isDragOver ? 'border-blue-500 border-2 bg-blue-50 dark:bg-blue-900/20' : ''} cursor-move hover:shadow-md`}
+              >
+                <div className="flex items-center gap-3 flex-1">
+                  <span className="material-icons-round text-slate-400">drag_handle</span>
+                  <div className="flex-1">
+                    <h3 className="font-bold text-slate-900 dark:text-white">
+                      {bodega.nombre}
+                      {bodega.id === "MarcaEstilo" && (
+                        <span className="ml-2 text-xs bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 px-2 py-1 rounded">
+                          Default
+                        </span>
+                      )}
+                    </h3>
+                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                      Entrega: {bodega.tiempoEntrega} horas laborales
+                    </p>
+                  </div>
+                </div>
+                <div className="flex gap-2">
+                  {bodega.id !== "MarcaEstilo" && (
+                    <>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleEdit(bodega);
+                        }}
+                        className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors text-sm"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDelete(bodega.id);
+                        }}
+                        className="px-3 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg transition-colors text-sm"
+                      >
+                        Eliminar
+                      </button>
+                    </>
+                  )}
                   {bodega.id === "MarcaEstilo" && (
-                    <span className="ml-2 text-xs bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 px-2 py-1 rounded">
-                      Default
+                    <span className="text-xs text-slate-400 dark:text-slate-500">
+                      No se puede eliminar
                     </span>
                   )}
-                </h3>
-                <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                  Entrega: {bodega.tiempoEntrega} horas laborales
-                </p>
+                </div>
               </div>
-              <div className="flex gap-2">
-                {bodega.id !== "MarcaEstilo" && (
-                  <>
-                    <button
-                      onClick={() => handleEdit(bodega)}
-                      className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors text-sm"
-                    >
-                      Editar
-                    </button>
-                    <button
-                      onClick={() => handleDelete(bodega.id)}
-                      className="px-3 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg transition-colors text-sm"
-                    >
-                      Eliminar
-                    </button>
-                  </>
-                )}
-                {bodega.id === "MarcaEstilo" && (
-                  <span className="text-xs text-slate-400 dark:text-slate-500">
-                    No se puede eliminar
-                  </span>
-                )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

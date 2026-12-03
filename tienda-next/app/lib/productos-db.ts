@@ -20,6 +20,7 @@ export interface Producto {
   hasVariations?: boolean;
   stockVariants?: StockVariant[];
   variationAttributeIds?: string[];
+  variationValuePrices?: Record<string, number>;
   tallas?: string[];
   colores?: string[];
   categoria?: string;

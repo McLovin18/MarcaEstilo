@@ -237,22 +237,46 @@ export default function ProductDetailPage({ params }) {
   // Obtener precio base - soportar variaciones dinámicas
   const basePrice = (() => {
     if (!hasVariations) return Number(producto.precio || 0);
-    
+
     if (variationAttributeIds.length === 0) return Number(producto.precio || 0);
-    
+
     // Verificar que todas las variaciones estén seleccionadas
     const allSelected = variationAttributeIds.every(attrId => selectedVariations[attrId]);
     if (!allSelected) return Number(producto.precio || 0);
-    
-    // Encontrar variante que coincida
+
+    // Calcular precio base del producto
+    let calculatedPrice = Number(producto.precio || 0);
+
+    // Sumar precios de valores de variación seleccionados
+    const variationValuePrices = producto.variationValuePrices || {};
+    variationAttributeIds.forEach(attrId => {
+      const selectedValue = selectedVariations[attrId];
+      if (selectedValue) {
+        const valueKey = `${attrId}:${selectedValue}`;
+        if (variationValuePrices[valueKey]) {
+          calculatedPrice += Number(variationValuePrices[valueKey]);
+        }
+      }
+    });
+
+    // Si hay precio específico de variante, usarlo como base (legacy) o sumar
     const matchingVariant = stockVariants.find((variant) => {
       const attrs = variant.attributes || {};
       return variationAttributeIds.every(
         (attrId) => attrs[attrId] === selectedVariations[attrId]
       );
     });
-    
-    return matchingVariant?.precio ?? Number(producto.precio || 0);
+
+    // Si la variante tiene precio específico, usarlo como precio base (legacy)
+    // Si no, usar el precio calculado
+    if (matchingVariant?.precio !== undefined) {
+      // Si la variante tiene precio, usarlo como base y sumar los precios de valores
+      // (pero esto podría causar doble conteo si ya incluimos los precios de valores)
+      // Por ahora, si hay precio de variante, lo usamos directamente
+      return matchingVariant.precio;
+    }
+
+    return calculatedPrice;
   })();
   
   const { discount, hasDiscount, fakeOldPrice, finalPrice } = getCatalogPricing({
