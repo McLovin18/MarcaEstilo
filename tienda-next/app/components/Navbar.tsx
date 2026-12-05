@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
+import { usePathname } from "next/navigation";
 import InfoSlider from "./InfoSlider";
 import { collection, onSnapshot } from "firebase/firestore";
 import { db } from "../lib/firebase";
@@ -31,23 +31,26 @@ function MobileCategoriesAccordion({ basePath }: { basePath: string }) {
 
   return (
     <div className="flex flex-col gap-1 my-3">
-      <p className="text-xs font-semibold uppercase tracking-wider px-2 mb-1"
-        style={{ color: "rgba(255,255,255,0.7)" }}>
+      <p
+        className="text-xs font-semibold uppercase tracking-wider px-2 mb-1"
+        style={{ color: "rgba(255,255,255,0.7)" }}
+      >
         Categorías
       </p>
       {categorias.map((cat) => (
         <div key={cat.id}>
           <button
-            className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors"
+            className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-colors hover:bg-white/10"
             style={{ color: "#ffffff" }}
-            onClick={() =>
-              setOpenCat(openCat === cat.id ? null : cat.id)
-            }
+            aria-expanded={openCat === cat.id}
+            onClick={() => setOpenCat(openCat === cat.id ? null : cat.id)}
           >
             <span className="flex items-center gap-2">
               {cat.icono && (
-                <span className="material-icons-round text-base"
-                  style={{ color: "#E0A11A" }}>
+                <span
+                  className="material-icons-round text-base"
+                  style={{ color: "#E0A11A" }}
+                >
                   {cat.icono}
                 </span>
               )}
@@ -58,7 +61,8 @@ function MobileCategoriesAccordion({ basePath }: { basePath: string }) {
                 className="material-icons-round text-sm transition-transform duration-200"
                 style={{
                   color: "#ffffff",
-                  transform: openCat === cat.id ? "rotate(180deg)" : "rotate(0deg)",
+                  transform:
+                    openCat === cat.id ? "rotate(180deg)" : "rotate(0deg)",
                 }}
               >
                 arrow_drop_down
@@ -67,15 +71,18 @@ function MobileCategoriesAccordion({ basePath }: { basePath: string }) {
           </button>
 
           {cat.subcategorias?.length > 0 && openCat === cat.id && (
-            <div className="ml-4 mb-1 rounded-xl overflow-hidden border"
-              style={{ borderColor: "rgba(255,255,255,0.2)" }}>
+            <div
+              className="ml-4 mb-1 rounded-xl overflow-hidden border"
+              style={{ borderColor: "rgba(255,255,255,0.2)" }}
+            >
               {cat.subcategorias.map((sub: any) => (
                 <div key={sub.id}>
                   {sub.subcategorias?.length > 0 ? (
                     <>
                       <button
-                        className="w-full flex items-center justify-between px-3 py-2 text-sm transition-shadow hover:shadow-sm rounded-md"
+                        className="w-full flex items-center justify-between px-3 py-2 text-sm transition-colors hover:bg-white/10 rounded-md"
                         style={{ color: "#ffffff" }}
+                        aria-expanded={openSub === sub.id}
                         onClick={() =>
                           setOpenSub(openSub === sub.id ? null : sub.id)
                         }
@@ -95,13 +102,15 @@ function MobileCategoriesAccordion({ basePath }: { basePath: string }) {
                         </span>
                       </button>
                       {openSub === sub.id && (
-                        <div className="ml-3 border-l"
-                          style={{ borderColor: "rgba(255,255,255,0.2)" }}>
+                        <div
+                          className="ml-3 border-l"
+                          style={{ borderColor: "rgba(255,255,255,0.2)" }}
+                        >
                           {sub.subcategorias.map((subsub: any) => (
                             <a
                               key={subsub.id}
                               href={`${basePath}?cat=${cat.id}&sub=${sub.id}&subsub=${subsub.id}`}
-                              className="block px-4 py-2 text-xs transition-colors"
+                              className="block px-4 py-2 text-xs transition-colors hover:bg-white/10"
                               style={{ color: "rgba(255,255,255,0.7)" }}
                             >
                               {subsub.nombre}
@@ -113,7 +122,7 @@ function MobileCategoriesAccordion({ basePath }: { basePath: string }) {
                   ) : (
                     <a
                       href={`${basePath}?cat=${cat.id}&sub=${sub.id}`}
-                      className="block px-3 py-2 text-sm transition-shadow hover:shadow-sm rounded-md"
+                      className="block px-3 py-2 text-sm transition-colors hover:bg-white/10 rounded-md"
                       style={{ color: "#ffffff" }}
                     >
                       {sub.nombre}
@@ -149,9 +158,10 @@ export const Navbar = () => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [openCatId, setOpenCatId] = useState<string | null>(null); // Para dropdown nivel 1 en tablet/desktop
   const [openSubId, setOpenSubId] = useState<string | null>(null); // Para dropdown nivel 2 en tablet/desktop
+  const [scrolled, setScrolled] = useState(false);
   const { user, carrito } = useUser();
   const [windowWidth, setWindowWidth] = useState<number | null>(null);
-  
+  const pathname = usePathname();
 
   // Barra de búsqueda
   const [searchValue, setSearchValue] = useState("");
@@ -159,12 +169,16 @@ export const Navbar = () => {
   const [searchLoading, setSearchLoading] = useState(false);
   const [allProducts, setAllProducts] = useState<any[]>([]);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Categorías integradas
   const [categorias, setCategorias] = useState<any[]>([]);
 
-  useEffect(() => { setMounted(true); }, []);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     obtenerProductos().then((prods) => setAllProducts(prods));
@@ -188,7 +202,15 @@ export const Navbar = () => {
     }
   }, [searchOpen]);
 
-  // Close search when clicking outside the search container
+  // Sombra al hacer scroll
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Cerrar buscador al hacer clic fuera
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (
@@ -202,6 +224,50 @@ export const Navbar = () => {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [searchOpen]);
+
+  // Cerrar menú de usuario al hacer clic fuera
+  useEffect(() => {
+    if (!userMenu) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        userMenuRef.current &&
+        !userMenuRef.current.contains(e.target as Node)
+      ) {
+        setUserMenu(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [userMenu]);
+
+  // Cerrar todo con Escape
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSearchOpen(false);
+        setMobileOpen(false);
+        setUserMenu(false);
+      }
+    };
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, []);
+
+  // Bloquear scroll del fondo con el drawer abierto
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [mobileOpen]);
+
+  // Cerrar drawer y menús al cambiar de ruta
+  useEffect(() => {
+    setMobileOpen(false);
+    setUserMenu(false);
+  }, [pathname]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -221,12 +287,16 @@ export const Navbar = () => {
       }, 100);
     };
     window.addEventListener("activateNavbarSearch", handleActivateSearch);
-    return () => window.removeEventListener("activateNavbarSearch", handleActivateSearch);
+    return () =>
+      window.removeEventListener("activateNavbarSearch", handleActivateSearch);
   }, [windowWidth]);
 
   // Sugerencias de búsqueda
   useEffect(() => {
-    if (!searchValue.trim()) { setSuggestions([]); return; }
+    if (!searchValue.trim()) {
+      setSuggestions([]);
+      return;
+    }
     setSearchLoading(true);
     const filtered = allProducts.filter((p) => productMatches(p, searchValue));
     setSuggestions(filtered.slice(0, 6));
@@ -240,63 +310,110 @@ export const Navbar = () => {
     ? "/admin/products-by-category"
     : "/products-by-category";
 
-  const links = [
+  // "Ver Catálogo" se muestra como botón a la derecha en desktop
+  // y como link normal dentro del menú en móvil/tablet.
+  const catalogHref = "/productos";
+
+  const links: { href: string; label: string; hideOnDesktop?: boolean }[] = [
     { href: "/", label: "Inicio" },
-        { href: "/productos?coleccion=coleccionmayo", label: "Marcas de Lujo" },
+    { href: catalogHref, label: "Ver Catalogo", hideOnDesktop: true },
+    { href: "/productos?coleccion=coleccionmayo", label: "Marcas de Lujo" },
     { href: "/nueva-coleccion", label: "Colección MarcaEstilo" },
     { href: "/productos?coleccion=gorras_", label: "Gorras" },
-    { href: "/productos", label: "Ver Catalogo" },
   ];
 
+  const desktopLinks = links.filter((l) => !l.hideOnDesktop);
+
+  const isActive = (href: string) => {
+    if (href.includes("?")) return false;
+    if (href === "/") return pathname === "/";
+    return pathname === href || pathname?.startsWith(href + "/");
+  };
+
   const infoSliderItems = [
-    { text: "¡Haz clic y obtén 15% de descuento en prendas seleccionadas! →", href: "https://marca-estilo-41im.vercel.app/ofertas" },
+    {
+      text: "¡Haz clic y obtén 15% de descuento en prendas seleccionadas! →",
+      href: "https://marca-estilo-41im.vercel.app/ofertas",
+    },
     "🚛 Envíos a todo el Ecuador incluyendo las Islas Galápagos",
   ];
 
   const handleSearch = () => {
     if (!searchValue.trim()) return;
     let target = `/search-results?query=${encodeURIComponent(searchValue.trim())}`;
-    if (isAdmin) target = `/admin/search-results?query=${encodeURIComponent(searchValue.trim())}`;
+    if (isAdmin)
+      target = `/admin/search-results?query=${encodeURIComponent(searchValue.trim())}`;
     window.location.href = target;
     setSearchValue("");
     setSuggestions([]);
   };
 
+  const buildProductHref = (prod: any) => {
+    if (isAdmin) return `/admin/product-detail?id=${prod.id}`;
+    return `/product-detail/${String(prod.nombre || prod.id)
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")}`;
+  };
+
+  const cartCount = carrito?.length ?? 0;
+
   return (
     <>
       {/* ══════════════════ NAVBAR ══════════════════ */}
       <nav
-        className="sticky top-0 z-40 border-b py-3 shadow-sm backdrop-blur-md"
-        style={{ background: "#111827", backgroundColor: "black", borderColor: "rgba(255,255,255,0.08)" }}
+        className={`sticky top-0 z-40 border-b py-3 backdrop-blur-md transition-shadow duration-300 ${
+          scrolled ? "shadow-lg" : "shadow-sm"
+        }`}
+        style={{
+          backgroundColor: "rgba(0,0,0,0.92)",
+          borderColor: "rgba(255,255,255,0.08)",
+        }}
       >
         {/* ── Header principal ── */}
         <div
           className="relative flex items-center justify-between gap-4 px-4 py-2 lg:px-6 lg:py-2"
           style={{ color: "#ffffff" }}
         >
+          {/* Izquierda: menú móvil + links desktop */}
           <div className="flex items-center gap-3 shrink-0">
             <button
               className="lg:hidden p-2 rounded-xl transition-colors text-white hover:bg-white/10"
               onClick={() => setMobileOpen(true)}
               aria-label="Abrir menú"
+              aria-expanded={mobileOpen}
             >
               <span className="material-icons-round text-2xl">menu</span>
             </button>
 
-            <div className="hidden lg:flex items-center">
-              {links.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className="px-3 py-2 rounded-xl text-sm font-medium text-white transition-colors hover:bg-white/10 whitespace-nowrap text-body"
-                >
-                  {link.label}
-                </Link>
-              ))}
+            <div className="hidden lg:flex items-center gap-1">
+              {desktopLinks.map((link) => {
+                const active = isActive(link.href);
+                return (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    aria-current={active ? "page" : undefined}
+                    className="group relative px-3 py-2 rounded-xl text-sm font-medium text-white transition-colors hover:bg-white/10 whitespace-nowrap text-body"
+                  >
+                    {link.label}
+                    <span
+                      className={`pointer-events-none absolute left-3 right-3 bottom-1 h-0.5 rounded-full origin-left transition-transform duration-300 ${
+                        active
+                          ? "scale-x-100"
+                          : "scale-x-0 group-hover:scale-x-100"
+                      }`}
+                      style={{ background: "#E0A11A" }}
+                    />
+                  </Link>
+                );
+              })}
             </div>
           </div>
 
-          {/* Brand: absolutely centered horizontally */}
+          {/* Brand: centrado horizontalmente */}
           <div className="absolute inset-y-0 left-1/2 transform -translate-x-1/2 flex items-center pointer-events-none">
             <a
               href={user ? "/admin" : "/"}
@@ -308,7 +425,19 @@ export const Navbar = () => {
             </a>
           </div>
 
+          {/* Derecha: Ver Catálogo (solo desktop) + lupa + carrito + usuario */}
           <div className="flex items-center gap-2 sm:gap-3 lg:gap-4">
+            {/* Botón Ver Catálogo: oculto en móvil/tablet (está en el menú) */}
+            <Link
+              href={catalogHref}
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold whitespace-nowrap transition-all duration-200 hover:brightness-110 hover:-translate-y-px active:translate-y-0 text-body"
+              style={{ background: "#E0A11A", color: "#111827" }}
+            >
+              <span className="material-icons-round text-base">storefront</span>
+              Ver Catálogo
+            </Link>
+
+            {/* Lupa / buscador */}
             <div className="relative" ref={searchContainerRef}>
               {!searchOpen ? (
                 <button
@@ -321,19 +450,28 @@ export const Navbar = () => {
                 </button>
               ) : (
                 // Wrapper centrado verticalmente: SOLO contiene el buscador (altura fija).
-                // Las sugerencias van fuera de este cálculo de altura, ancladas por top-full,
-                // así el buscador nunca se mueve al aparecer/desaparecer resultados.
+                // Las sugerencias van ancladas por top-full, así el buscador
+                // nunca se mueve al aparecer/desaparecer resultados.
                 <div className="absolute right-0 top-1/2 transform -translate-y-1/2 w-[min(75vw,300px)] md:w-[min(92vw,420px)]">
                   <form
                     className="rounded-2xl border shadow-2xl z-50 overflow-hidden text-body"
-                    style={{ background: "#ffffff", borderColor: "rgba(17,24,39,0.12)" }}
-                    onSubmit={(e) => { e.preventDefault(); handleSearch(); }}
+                    style={{
+                      background: "#ffffff",
+                      borderColor: "rgba(17,24,39,0.12)",
+                    }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleSearch();
+                    }}
                   >
                     <div
                       className="flex items-center gap-2 px-3 py-2"
                       style={{ background: "#f8fafc" }}
                     >
-                      <span className="material-icons-round text-lg" style={{ color: "#64748b" }}>
+                      <span
+                        className="material-icons-round text-lg"
+                        style={{ color: "#64748b" }}
+                      >
                         search
                       </span>
                       <input
@@ -353,60 +491,69 @@ export const Navbar = () => {
                           setSuggestions([]);
                           setSearchOpen(false);
                         }}
-                        className="rounded-full p-1 transition-colors"
+                        className="rounded-full p-1 transition-colors hover:bg-slate-200"
                         style={{ color: "#64748b" }}
                         aria-label="Cerrar búsqueda"
                       >
-                        <span className="material-icons-round text-base">close</span>
+                        <span className="material-icons-round text-base">
+                          close
+                        </span>
                       </button>
                     </div>
                   </form>
 
-                  {/* Sugerencias: posicionadas fuera del form, ancladas debajo del buscador. 
-                      No afecta el centrado vertical del wrapper padre porque es position:absolute. */}
+                  {/* Sugerencias: fuera del form, ancladas debajo del buscador */}
                   {searchValue.trim() && (
                     <div
                       className="absolute left-0 right-0 top-full mt-2 rounded-2xl border shadow-2xl overflow-hidden text-body max-h-75 overflow-y-auto"
-                      style={{ background: "#ffffff", borderColor: "rgba(17,24,39,0.12)" }}
+                      style={{
+                        background: "#ffffff",
+                        borderColor: "rgba(17,24,39,0.12)",
+                      }}
                     >
                       {searchLoading ? (
-                        <div className="p-4 text-center text-sm" style={{ color: "#64748b" }}>
+                        <div
+                          className="p-4 text-center text-sm"
+                          style={{ color: "#64748b" }}
+                        >
                           Buscando...
                         </div>
                       ) : suggestions.length > 0 ? (
-                        suggestions.map((prod) => {
-                          let href = `/product-detail/${String(prod.nombre || prod.id).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}`;
-                          if (isAdmin) href = `/admin/product-detail?id=${prod.id}`;
-                          return (
-                            <a
-                              key={prod.id}
-                              href={href}
-                              className="flex items-center gap-3 px-4 py-2.5 transition-colors text-sm hover:bg-slate-50 text-body"
-                              style={{ color: "#0f172a" }}
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => {
-                                setSearchOpen(false);
-                                setSearchValue("");
-                              }}
-                            >
-                              {prod.imagen && (
-                                <img
-                                  src={prod.imagen}
-                                  alt={prod.nombre}
-                                  className="w-8 h-8 object-cover rounded-lg shrink-0"
-                                />
-                              )}
-                              <span className="truncate flex-1">{prod.nombre}</span>
-                              {prod.marca && (
-                                <span className="text-xs shrink-0" style={{ color: "#64748b" }}>
-                                  {prod.marca}
-                                </span>
-                              )}
-                            </a>
-                          );
-                        })
+                        suggestions.map((prod) => (
+                          <a
+                            key={prod.id}
+                            href={buildProductHref(prod)}
+                            className="flex items-center gap-3 px-4 py-2.5 transition-colors text-sm hover:bg-slate-50 text-body"
+                            style={{ color: "#0f172a" }}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setSearchOpen(false);
+                              setSearchValue("");
+                            }}
+                          >
+                            {prod.imagen && (
+                              <img
+                                src={prod.imagen}
+                                alt={prod.nombre}
+                                className="w-8 h-8 object-cover rounded-lg shrink-0"
+                              />
+                            )}
+                            <span className="truncate flex-1">{prod.nombre}</span>
+                            {prod.marca && (
+                              <span
+                                className="text-xs shrink-0"
+                                style={{ color: "#64748b" }}
+                              >
+                                {prod.marca}
+                              </span>
+                            )}
+                          </a>
+                        ))
                       ) : (
-                        <div className="p-4 text-center text-sm" style={{ color: "#64748b" }}>
+                        <div
+                          className="p-4 text-center text-sm"
+                          style={{ color: "#64748b" }}
+                        >
                           Sin resultados
                         </div>
                       )}
@@ -415,28 +562,36 @@ export const Navbar = () => {
                 </div>
               )}
             </div>
+
+            {/* Carrito */}
             <div className="relative flex flex-col items-center">
               <a
                 href={user ? "/admin/cart" : "/cart"}
-                className="flex items-center justify-center px-1 rounded-xl transition-colors text-white hover:bg-white/10"
-                aria-label="Carrito"
+                className="relative flex items-center justify-center w-10 h-10 rounded-xl transition-colors text-white hover:bg-white/10"
+                aria-label={
+                  cartCount > 0 ? `Carrito, ${cartCount} productos` : "Carrito"
+                }
                 data-onboarding="carrito"
               >
-                <span className="material-icons-round text-xl">shopping_cart</span>
-                {carrito && carrito.length > 0 && (
-                  <span className="absolute -top-2 -right-2 bg-amber-500 text-black text-[10px] font-bold rounded-full w-5 h-5 flex items-center justify-center border-2 border-[#111827] z-10">
-                    {carrito.length}
+                <span className="material-icons-round text-2xl">
+                  shopping_cart
+                </span>
+                {cartCount > 0 && (
+                  <span className="absolute top-0 right-0 bg-amber-500 text-black text-[10px] font-bold rounded-full min-w-5 h-5 px-1 flex items-center justify-center border-2 border-black z-10">
+                    {cartCount > 9 ? "9+" : cartCount}
                   </span>
                 )}
               </a>
             </div>
 
+            {/* Usuario */}
             {user ? (
-              <div className="relative">
+              <div className="relative" ref={userMenuRef}>
                 <button
                   className="rounded-full transition-opacity hover:opacity-80"
                   onClick={() => setUserMenu(!userMenu)}
                   title="Opciones de usuario"
+                  aria-expanded={userMenu}
                   data-onboarding="usuario"
                 >
                   {user.photoURL ? (
@@ -455,67 +610,99 @@ export const Navbar = () => {
                 {userMenu && (
                   <div
                     className="absolute right-0 mt-2 w-48 rounded-2xl border shadow-xl overflow-hidden z-50"
-                    style={{ background: "#ffffff", borderColor: "rgba(17,24,39,0.12)" }}
+                    style={{
+                      background: "#ffffff",
+                      borderColor: "rgba(17,24,39,0.12)",
+                    }}
                   >
                     <a
                       href="/admin/perfil"
                       className="flex items-center gap-2 px-4 py-3 text-sm transition-colors text-slate-900 hover:bg-slate-50 text-body"
                     >
-                      <span className="material-icons-round text-base">person_outline</span>
+                      <span className="material-icons-round text-base">
+                        person_outline
+                      </span>
                       Perfil
                     </a>
                     <a
                       href="/admin/config"
                       className="flex items-center gap-2 px-4 py-3 text-sm transition-colors text-slate-900 hover:bg-slate-50 text-body"
                     >
-                      <span className="material-icons-round text-base">tune</span>
+                      <span className="material-icons-round text-base">
+                        tune
+                      </span>
                       Configuración
                     </a>
-                    <div className="border-t" style={{ borderColor: "rgba(17,24,39,0.12)" }} />
+                    <div
+                      className="border-t"
+                      style={{ borderColor: "rgba(17,24,39,0.12)" }}
+                    />
                     <button
                       className="w-full flex items-center gap-2 px-4 py-3 text-sm text-left text-red-500 font-medium transition-colors hover:bg-slate-50 text-body"
                       onClick={async () => {
-                        const { logoutUser } = await import("../lib/firebase-auth");
+                        const { logoutUser } = await import(
+                          "../lib/firebase-auth"
+                        );
                         await logoutUser();
-                        try { await fetch("/api/auth/logout", { method: "POST" }); } catch {}
+                        try {
+                          await fetch("/api/auth/logout", { method: "POST" });
+                        } catch {}
                         window.location.href = "/";
                       }}
                     >
-                      <span className="material-icons-round text-base">logout</span>
+                      <span className="material-icons-round text-base">
+                        logout
+                      </span>
                       Cerrar sesión
                     </button>
                   </div>
                 )}
               </div>
-
             ) : null}
-
-            
           </div>
         </div>
 
-        <div className="hidden items-center justify-center gap-1 px-6 border-t flex-wrap" style={{ borderColor: "rgba(255,255,255,0.08)" }}>
-          {/* Categorías dinámicas */}
-          {/* Categorías dinámicas */}
+        {/* Barra de categorías (oculta; las categorías viven en el drawer móvil) */}
+        <div
+          className="hidden items-center justify-center gap-1 px-6 border-t flex-wrap"
+          style={{ borderColor: "rgba(255,255,255,0.08)" }}
+        >
           {categorias.map((cat) => (
-            <div 
-              key={cat.id} 
+            <div
+              key={cat.id}
               className="relative group shrink-0"
-              onMouseEnter={() => windowWidth !== null && windowWidth >= 1024 && setOpenCatId(cat.id)}
-              onMouseLeave={() => windowWidth !== null && windowWidth >= 1024 && setOpenCatId(null)}
+              onMouseEnter={() =>
+                windowWidth !== null &&
+                windowWidth >= 1024 &&
+                setOpenCatId(cat.id)
+              }
+              onMouseLeave={() =>
+                windowWidth !== null && windowWidth >= 1024 && setOpenCatId(null)
+              }
             >
               {cat.subcategorias?.length > 0 ? (
                 <button
-                  onClick={() => setOpenCatId(openCatId === cat.id ? null : cat.id)}
+                  onClick={() =>
+                    setOpenCatId(openCatId === cat.id ? null : cat.id)
+                  }
                   className="flex items-center gap-1 px-3 py-2.5 text-sm font-medium whitespace-nowrap transition-shadow rounded-xl hover:shadow-sm text-black dark:text-white"
                 >
                   {cat.icono && (
-                    <span className="material-icons-round dark:text-white" style={{ fontSize: 15 }}>{cat.icono}</span>
+                    <span
+                      className="material-icons-round dark:text-white"
+                      style={{ fontSize: 15 }}
+                    >
+                      {cat.icono}
+                    </span>
                   )}
                   <span className="dark:text-white">{cat.nombre}</span>
                   <span
                     className="material-icons-round dark:text-white transition-transform duration-200"
-                    style={{ fontSize: 14, transform: openCatId === cat.id ? "rotate(180deg)" : "rotate(0deg)" }}
+                    style={{
+                      fontSize: 14,
+                      transform:
+                        openCatId === cat.id ? "rotate(180deg)" : "rotate(0deg)",
+                    }}
                   >
                     arrow_drop_down
                   </span>
@@ -526,7 +713,12 @@ export const Navbar = () => {
                   className="flex items-center gap-1 px-3 py-2.5 text-sm font-medium whitespace-nowrap transition-shadow rounded-xl hover:shadow-sm text-black dark:text-white"
                 >
                   {cat.icono && (
-                    <span className="material-icons-round dark:text-white" style={{ fontSize: 15 }}>{cat.icono}</span>
+                    <span
+                      className="material-icons-round dark:text-white"
+                      style={{ fontSize: 15 }}
+                    >
+                      {cat.icono}
+                    </span>
                   )}
                   <span className="dark:text-white">{cat.nombre}</span>
                 </Link>
@@ -540,26 +732,46 @@ export const Navbar = () => {
                     borderColor: "var(--border)",
                     opacity: openCatId === cat.id ? "1" : "0",
                     pointerEvents: openCatId === cat.id ? "auto" : "none",
-                    transform: openCatId === cat.id ? "translateY(0)" : "translateY(-10px)",
+                    transform:
+                      openCatId === cat.id
+                        ? "translateY(0)"
+                        : "translateY(-10px)",
                     transition: "all 150ms",
                   }}
                 >
                   {cat.subcategorias.map((sub: any) => (
-                    <div 
-                      key={sub.id} 
+                    <div
+                      key={sub.id}
                       className="relative group/sub"
-                      onMouseEnter={() => windowWidth !== null && windowWidth >= 1024 && setOpenSubId(sub.id)}
-                      onMouseLeave={() => windowWidth !== null && windowWidth >= 1024 && setOpenSubId(null)}
+                      onMouseEnter={() =>
+                        windowWidth !== null &&
+                        windowWidth >= 1024 &&
+                        setOpenSubId(sub.id)
+                      }
+                      onMouseLeave={() =>
+                        windowWidth !== null &&
+                        windowWidth >= 1024 &&
+                        setOpenSubId(null)
+                      }
                     >
                       {sub.subcategorias?.length > 0 ? (
                         <button
-                          onClick={() => setOpenSubId(openSubId === sub.id ? null : sub.id)}
+                          onClick={() =>
+                            setOpenSubId(openSubId === sub.id ? null : sub.id)
+                          }
                           className="w-full flex items-center justify-between px-4 py-2.5 text-sm transition-shadow text-slate-900 hover:shadow-sm rounded-md"
                         >
-                          <span className="text-slate-900 group-hover/sub:text-black transition-colors">{sub.nombre}</span>
-                          <span 
+                          <span className="text-slate-900 group-hover/sub:text-black transition-colors">
+                            {sub.nombre}
+                          </span>
+                          <span
                             className="material-icons-round text-sm text-slate-500 hover:text-black transition-transform duration-200"
-                            style={{ transform: openSubId === sub.id ? "rotate(90deg)" : "rotate(0deg)" }}
+                            style={{
+                              transform:
+                                openSubId === sub.id
+                                  ? "rotate(90deg)"
+                                  : "rotate(0deg)",
+                            }}
                           >
                             chevron_right
                           </span>
@@ -570,8 +782,12 @@ export const Navbar = () => {
                             style={{
                               borderColor: "var(--border)",
                               opacity: openSubId === sub.id ? "1" : "0",
-                              pointerEvents: openSubId === sub.id ? "auto" : "none",
-                              transform: openSubId === sub.id ? "translateX(0)" : "translateX(-10px)",
+                              pointerEvents:
+                                openSubId === sub.id ? "auto" : "none",
+                              transform:
+                                openSubId === sub.id
+                                  ? "translateX(0)"
+                                  : "translateX(-10px)",
                               transition: "all 150ms",
                             }}
                           >
@@ -581,7 +797,9 @@ export const Navbar = () => {
                                 href={`${basePath}?cat=${cat.id}&sub=${sub.id}&subsub=${subsub.id}`}
                                 className="block px-4 py-2.5 text-sm hover:text-black transition-colors text-slate-900"
                               >
-                                <span className="hover:text-black">{subsub.nombre}</span>
+                                <span className="hover:text-black">
+                                  {subsub.nombre}
+                                </span>
                               </Link>
                             ))}
                           </div>
@@ -591,7 +809,9 @@ export const Navbar = () => {
                           href={`${basePath}?cat=${cat.id}&sub=${sub.id}`}
                           className="block px-4 py-2.5 text-sm transition-shadow text-slate-900 hover:shadow-sm rounded-md"
                         >
-                          <span className="group-hover/sub:text-black transition-colors">{sub.nombre}</span>
+                          <span className="group-hover/sub:text-black transition-colors">
+                            {sub.nombre}
+                          </span>
                         </Link>
                       )}
                     </div>
@@ -610,6 +830,9 @@ export const Navbar = () => {
           onClick={() => setMobileOpen(false)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menú de navegación"
             className="absolute left-0 top-0 w-[85vw] max-w-xs max-h-[calc(100vh-80px)] overflow-y-auto shadow-2xl flex flex-col"
             style={{ background: "#000000", color: "#ffffff" }}
             onClick={(e) => e.stopPropagation()}
@@ -619,13 +842,14 @@ export const Navbar = () => {
               className="flex items-center justify-between px-5 py-4 border-b"
               style={{ borderColor: "rgba(255,255,255,0.1)" }}
             >
-                              <span className="font-bold text-base" style={{ color: "#ffffff" }}>
+              <span className="font-bold text-base" style={{ color: "#ffffff" }}>
                 MarcaEstilo
               </span>
               <button
                 onClick={() => setMobileOpen(false)}
-                className="p-1.5 rounded-xl transition-colors"
+                className="p-1.5 rounded-xl transition-colors hover:bg-white/10"
                 style={{ color: "#ffffff" }}
+                aria-label="Cerrar menú"
               >
                 <span className="material-icons-round text-xl">close</span>
               </button>
@@ -635,7 +859,10 @@ export const Navbar = () => {
               {/* Búsqueda móvil */}
               <form
                 className="relative flex items-center gap-2 px-3 py-2 rounded-xl border mb-3"
-                style={{ background: "rgba(255,255,255,0.1)", borderColor: "rgba(255,255,255,0.2)" }}
+                style={{
+                  background: "rgba(255,255,255,0.1)",
+                  borderColor: "rgba(255,255,255,0.2)",
+                }}
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (searchValue.trim()) {
@@ -644,14 +871,17 @@ export const Navbar = () => {
                   }
                 }}
               >
-                                  <span className="material-icons-round text-lg" style={{ color: "#ffffff" }}>
+                <span
+                  className="material-icons-round text-lg"
+                  style={{ color: "#ffffff" }}
+                >
                   search
                 </span>
                 <input
-                  ref={searchInputRef}
+                  ref={mobileSearchInputRef}
                   type="text"
                   placeholder="Buscar productos..."
-                  className="bg-transparent outline-none text-sm flex-1"
+                  className="bg-transparent outline-none text-sm flex-1 placeholder:text-white/60"
                   style={{ color: "#ffffff" }}
                   value={searchValue}
                   onChange={(e) => setSearchValue(e.target.value)}
@@ -670,43 +900,48 @@ export const Navbar = () => {
                     }}
                   >
                     {searchLoading ? (
-                      <div className="p-4 text-center text-sm" style={{ color: "#ffffff" }}>
+                      <div
+                        className="p-4 text-center text-sm"
+                        style={{ color: "#ffffff" }}
+                      >
                         Buscando...
                       </div>
                     ) : suggestions.length > 0 ? (
-                      suggestions.map((prod) => {
-                        let href = `/product-detail/${String(prod.nombre || prod.id).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}`;
-                        if (isAdmin) href = `/admin/product-detail?id=${prod.id}`;
-                        return (
-                          <a
-                            key={prod.id}
-                            href={href}
-                            className="flex items-center gap-3 px-4 py-2.5 transition-colors text-sm"
-                            style={{ color: "#ffffff" }}
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => {
-                              setMobileOpen(false);
-                              setSearchValue("");
-                            }}
-                          >
-                            {prod.imagen && (
-                              <img
-                                src={prod.imagen}
-                                alt={prod.nombre}
-                                className="w-8 h-8 object-cover rounded-lg shrink-0"
-                              />
-                            )}
-                            <span className="truncate flex-1">{prod.nombre}</span>
-                            {prod.marca && (
-                              <span className="text-xs shrink-0" style={{ color: "rgba(255,255,255,0.6)" }}>
-                                {prod.marca}
-                              </span>
-                            )}
-                          </a>
-                        );
-                      })
+                      suggestions.map((prod) => (
+                        <a
+                          key={prod.id}
+                          href={buildProductHref(prod)}
+                          className="flex items-center gap-3 px-4 py-2.5 transition-colors text-sm hover:bg-white/10"
+                          style={{ color: "#ffffff" }}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setMobileOpen(false);
+                            setSearchValue("");
+                          }}
+                        >
+                          {prod.imagen && (
+                            <img
+                              src={prod.imagen}
+                              alt={prod.nombre}
+                              className="w-8 h-8 object-cover rounded-lg shrink-0"
+                            />
+                          )}
+                          <span className="truncate flex-1">{prod.nombre}</span>
+                          {prod.marca && (
+                            <span
+                              className="text-xs shrink-0"
+                              style={{ color: "rgba(255,255,255,0.6)" }}
+                            >
+                              {prod.marca}
+                            </span>
+                          )}
+                        </a>
+                      ))
                     ) : (
-                      <div className="p-4 text-center text-sm" style={{ color: "#ffffff" }}>
+                      <div
+                        className="p-4 text-center text-sm"
+                        style={{ color: "#ffffff" }}
+                      >
                         Sin resultados
                       </div>
                     )}
@@ -714,31 +949,40 @@ export const Navbar = () => {
                 )}
               </form>
 
-              {/* Links */}
-              {links.map((link) => (
-                <a
-                  key={link.href}
-                  href={link.href}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors"
-                  style={{ color: "#ffffff" }}
-                >
-                  {link.label}
-                </a>
-              ))}
+              {/* Links (incluye Ver Catalogo) */}
+              {links.map((link) => {
+                const active = isActive(link.href);
+                return (
+                  <a
+                    key={link.href}
+                    href={link.href}
+                    aria-current={active ? "page" : undefined}
+                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors hover:bg-white/10"
+                    style={{
+                      color: "#ffffff",
+                      background: active ? "rgba(255,255,255,0.1)" : undefined,
+                    }}
+                  >
+                    {link.label}
+                  </a>
+                );
+              })}
 
               {/* Categorías en acordeón */}
               <MobileCategoriesAccordion basePath={basePath} />
 
               {/* Divisor */}
-              <div className="border-t my-2" style={{ borderColor: "rgba(255,255,255,0.1)" }} />
-              <div className="border-t my-2" style={{ borderColor: "rgba(255,255,255,0.1)" }} />
+              <div
+                className="border-t my-2"
+                style={{ borderColor: "rgba(255,255,255,0.1)" }}
+              />
 
               {/* Usuario - Opciones si está autenticado */}
               {user && (
                 <>
                   <a
                     href="/admin/perfil"
-                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-colors"
+                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-colors hover:bg-white/10"
                     style={{ color: "#ffffff" }}
                   >
                     <span className="material-icons-round text-base">person</span>
@@ -746,18 +990,22 @@ export const Navbar = () => {
                   </a>
                   <a
                     href="/admin/config"
-                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-colors"
+                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-colors hover:bg-white/10"
                     style={{ color: "#ffffff" }}
                   >
-                    <span className="material-icons-round text-base">settings</span>
+                    <span className="material-icons-round text-base">
+                      settings
+                    </span>
                     Configuración
                   </a>
                   <button
-                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-left text-red-500 font-medium transition-colors"
+                    className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-left text-red-500 font-medium transition-colors hover:bg-white/10"
                     onClick={async () => {
                       const { logoutUser } = await import("../lib/firebase-auth");
                       await logoutUser();
-                      try { await fetch("/api/auth/logout", { method: "POST" }); } catch {}
+                      try {
+                        await fetch("/api/auth/logout", { method: "POST" });
+                      } catch {}
                       window.location.href = "/";
                     }}
                   >
@@ -770,7 +1018,6 @@ export const Navbar = () => {
           </div>
         </div>
       )}
-
     </>
   );
 };
