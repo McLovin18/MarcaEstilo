@@ -38,36 +38,55 @@ const ALIASES: Record<string, string[]> = {
 
 const GRID_CLS = "grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-5";
 
-const K_CATS = "prod:categorias";
-const K_BODEGAS = "prod:bodegas";
-const TTL_META = 10 * 60_000;
+const K_CATS = "prod:categorias:v2";
+const K_BODEGAS = "prod:bodegas:v2";
+const TTL_META = 10 * 60_000; // dentro de este tiempo no se vuelve a pedir
 const TTL_PRODS = 2 * 60_000;
-const FETCH_TIMEOUT = 15_000;
+const FETCH_TIMEOUT = 8_000; // 8 s por intento (en móvil 15 s ya se siente "roto")
+const FETCH_TRIES = 2; // 1 intento + 1 reintento automático
+const RETRY_DELAY = 600;
 
 // Caché de productos en memoria (por colección). Evita serializar Timestamps de Firestore.
 const memProducts = new Map<string, { t: number; data: Producto[] }>();
 
-function readCache<T>(key: string, ttl: number): T | null {
-  try {
-    const raw = sessionStorage.getItem(key);
-    if (!raw) return null;
-    const { t, d } = JSON.parse(raw);
-    if (typeof t !== "number" || Date.now() - t > ttl) return null;
-    return d as T;
-  } catch {
-    return null;
+/**
+ * Lee del caché del navegador. Devuelve el dato aunque esté vencido (`fresh: false`)
+ * para poder mostrarlo al instante y refrescarlo en segundo plano (stale-while-revalidate).
+ * Se usa localStorage (sobrevive entre aperturas del navegador de Instagram cuando el
+ * WebView lo permite) y se cae a sessionStorage si no está disponible.
+ */
+function readCache<T>(key: string, ttl: number): { data: T; fresh: boolean } | null {
+  const stores: Array<() => Storage> = [() => localStorage, () => sessionStorage];
+  for (const getStore of stores) {
+    try {
+      const raw = getStore().getItem(key);
+      if (!raw) continue;
+      const { t, d } = JSON.parse(raw);
+      if (typeof t !== "number" || d == null) continue;
+      return { data: d as T, fresh: Date.now() - t <= ttl };
+    } catch {
+      /* storage bloqueado o JSON corrupto: se prueba el siguiente */
+    }
   }
+  return null;
 }
 
 function writeCache(key: string, data: unknown) {
+  const payload = JSON.stringify({ t: Date.now(), d: data });
   try {
-    sessionStorage.setItem(key, JSON.stringify({ t: Date.now(), d: data }));
+    localStorage.setItem(key, payload);
+    return;
   } catch {
-    /* cuota llena o modo privado: se ignora */
+    /* cuota llena o modo privado */
+  }
+  try {
+    sessionStorage.setItem(key, payload);
+  } catch {
+    /* se ignora */
   }
 }
 
-/** Si Firestore se cuelga (típico en Safari), la promesa se rechaza en vez de esperar para siempre */
+/** Si Firestore se cuelga (típico en WebViews de iOS), la promesa se rechaza en vez de esperar para siempre */
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const id = window.setTimeout(() => reject(new Error("timeout")), ms);
@@ -82,6 +101,26 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
       }
     );
   });
+}
+
+/** Timeout + reintento automático. `fn` se vuelve a ejecutar en cada intento (consulta nueva). */
+async function fetchWithRetry<T>(
+  fn: () => Promise<T>,
+  shouldStop: () => boolean = () => false,
+  tries = FETCH_TRIES,
+  ms = FETCH_TIMEOUT
+): Promise<T> {
+  let lastErr: unknown = new Error("fetch failed");
+  for (let i = 0; i < tries; i++) {
+    if (shouldStop()) throw lastErr;
+    try {
+      return await withTimeout(fn(), ms);
+    } catch (e) {
+      lastErr = e;
+      if (i < tries - 1) await new Promise((r) => window.setTimeout(r, RETRY_DELAY));
+    }
+  }
+  throw lastErr;
 }
 
 const norm = (s: unknown) =>
@@ -143,12 +182,14 @@ const ColeccionSelector = React.memo(function ColeccionSelector({
   bodegas,
   loading,
   selectedId,
+  compact,
   onSelect,
   onClose,
 }: {
   bodegas: Bodega[];
   loading: boolean;
   selectedId: string;
+  compact: boolean; // táctil / WebView: sin blur ni animaciones pesadas
   onSelect: (b: Bodega) => void;
   onClose: () => void;
 }) {
@@ -156,24 +197,36 @@ const ColeccionSelector = React.memo(function ColeccionSelector({
   useModalBehavior(true, onClose);
 
   useEffect(() => {
-    closeRef.current?.focus();
+    closeRef.current?.focus({ preventScroll: true });
   }, []);
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-md animate-in fade-in duration-500 motion-reduce:animate-none sm:p-6"
+      className={`fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 ${
+        compact
+          ? "bg-black/85"
+          : "bg-black/60 backdrop-blur-md animate-in fade-in duration-500 motion-reduce:animate-none"
+      }`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="titulo-colecciones"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-lg animate-in zoom-in-95 slide-in-from-bottom-6 duration-700 motion-reduce:animate-none"
+        className={`relative w-full max-w-lg ${
+          compact
+            ? ""
+            : "animate-in zoom-in-95 slide-in-from-bottom-6 duration-700 motion-reduce:animate-none"
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Resplandor dorado detrás de la tarjeta */}
-        <div className="pointer-events-none absolute -inset-px rounded-[28px] bg-gradient-to-b from-[#e8c862]/50 via-white/10 to-transparent opacity-80" />
-        <div className="pointer-events-none absolute -top-20 left-1/2 h-40 w-3/4 -translate-x-1/2 rounded-full bg-[#e8c862]/25 blur-3xl" />
+        {/* Resplandor dorado detrás de la tarjeta (solo desktop: blur es caro en WebView) */}
+        {!compact && (
+          <>
+            <div className="pointer-events-none absolute -inset-px rounded-[28px] bg-gradient-to-b from-[#e8c862]/50 via-white/10 to-transparent opacity-80" />
+            <div className="pointer-events-none absolute -top-20 left-1/2 h-40 w-3/4 -translate-x-1/2 rounded-full bg-[#e8c862]/25 blur-3xl" />
+          </>
+        )}
 
         {/* Cerrar */}
         <button
@@ -186,7 +239,13 @@ const ColeccionSelector = React.memo(function ColeccionSelector({
           <span className="material-icons-round text-xl">close</span>
         </button>
 
-        <div className="relative rounded-[28px] border border-white/10 bg-neutral-950/90 px-5 py-7 shadow-2xl shadow-black/60 sm:px-8 sm:py-9">
+        <div
+          className={`relative rounded-[28px] border bg-neutral-950 px-5 py-7 sm:px-8 sm:py-9 ${
+            compact
+              ? "border-[#e8c862]/30"
+              : "border-white/10 bg-neutral-950/90 shadow-2xl shadow-black/60"
+          }`}
+        >
           {/* Encabezado */}
           <div className="mb-6 text-center sm:mb-7">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#e8c862] to-[#b8962e] shadow-lg shadow-[#e8c862]/30">
@@ -229,8 +288,14 @@ const ColeccionSelector = React.memo(function ColeccionSelector({
                     key={bodega.id}
                     type="button"
                     onClick={() => onSelect(bodega)}
-                    style={{ animationDelay: `${150 + Math.min(i, 8) * 70}ms` }}
-                    className={`group relative flex w-full items-center gap-4 overflow-hidden rounded-2xl border p-4 text-left transition-all duration-300 hover:-translate-y-0.5 hover:border-[#e8c862]/60 hover:bg-white/[0.08] hover:shadow-lg hover:shadow-[#e8c862]/10 active:scale-[0.98] animate-in fade-in slide-in-from-bottom-3 fill-mode-both duration-500 motion-reduce:animate-none ${
+                    style={
+                      compact ? undefined : { animationDelay: `${150 + Math.min(i, 8) * 70}ms` }
+                    }
+                    className={`group relative flex w-full items-center gap-4 overflow-hidden rounded-2xl border p-4 text-left transition-all duration-300 hover:-translate-y-0.5 hover:border-[#e8c862]/60 hover:bg-white/[0.08] hover:shadow-lg hover:shadow-[#e8c862]/10 active:scale-[0.98] ${
+                      compact
+                        ? ""
+                        : "animate-in fade-in slide-in-from-bottom-3 fill-mode-both duration-500 motion-reduce:animate-none"
+                    } ${
                       active ? "border-[#e8c862]/60 bg-white/[0.08]" : "border-white/10 bg-white/[0.04]"
                     }`}
                   >
@@ -314,13 +379,16 @@ function ProductosContent() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [metaReloadKey, setMetaReloadKey] = useState(0); // reintento manual de colecciones/categorías
   const [categorias, setCategorias] = useState<any[]>([]);
   const [categoriasLoading, setCategoriasLoading] = useState(true);
   const [bodegas, setBodegas] = useState<Bodega[]>([]);
   const [bodegasLoading, setBodegasLoading] = useState(true);
+  const [bodegasError, setBodegasError] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [manualOpen, setManualOpen] = useState(false); // abierto con el botón "Cambiar colección"
-  const [dismissed, setDismissed] = useState(false); // cerrado con "Ver todo el catálogo"
+  const [dismissed, setDismissed] = useState(false); // modal oculto (cerrado o colección elegida)
+  const [viewAll, setViewAll] = useState(false); // la persona pidió "Ver todo el catálogo"
   const [productsPerPage, setProductsPerPage] = useState(20);
 
   // Modo táctil/compacto: pantallas chicas o dispositivos sin hover (iPad incluido)
@@ -384,16 +452,22 @@ function ProductosContent() {
     };
   }, []);
 
-  /* ---- Carga de categorías y colecciones (paralelo, independientes, con caché y timeout) ---- */
+  /* ---- Carga de categorías y colecciones ----
+     En paralelo e independientes. Caché stale-while-revalidate: si hay datos guardados
+     (aunque vencidos) se muestran al instante y se refrescan en segundo plano.
+     Cada petición tiene timeout de 8 s y 1 reintento automático. */
   useEffect(() => {
     let cancelled = false;
+    const stop = () => cancelled;
 
+    // Categorías
     const cachedCats = readCache<any[]>(K_CATS, TTL_META);
     if (cachedCats) {
-      setCategorias(cachedCats);
+      setCategorias(cachedCats.data);
       setCategoriasLoading(false);
-    } else {
-      withTimeout(getDocs(query(collection(db, "categorias"))), FETCH_TIMEOUT)
+    }
+    if (!cachedCats?.fresh) {
+      fetchWithRetry(() => getDocs(query(collection(db, "categorias"))), stop)
         .then((snapshot) => {
           if (cancelled) return;
           const list = sortCategoriasByOrder(mapCategorySnapshot(snapshot.docs));
@@ -406,18 +480,26 @@ function ProductosContent() {
         });
     }
 
+    // Colecciones (bodegas)
     const cachedBodegas = readCache<Bodega[]>(K_BODEGAS, TTL_META);
     if (cachedBodegas) {
-      setBodegas(cachedBodegas);
+      setBodegas(cachedBodegas.data);
       setBodegasLoading(false);
-    } else {
-      withTimeout(obtenerBodegas(), FETCH_TIMEOUT)
+      setBodegasError(false);
+    }
+    if (!cachedBodegas?.fresh) {
+      fetchWithRetry(() => obtenerBodegas(), stop)
         .then((list) => {
           if (cancelled) return;
-          setBodegas(list);
-          writeCache(K_BODEGAS, list);
+          const arr = Array.isArray(list) ? list : [];
+          setBodegas(arr);
+          setBodegasError(false);
+          writeCache(K_BODEGAS, arr);
         })
-        .catch((err) => console.error("Error cargando bodegas:", err))
+        .catch((err) => {
+          console.error("Error cargando bodegas:", err);
+          if (!cancelled && !cachedBodegas) setBodegasError(true);
+        })
         .finally(() => {
           if (!cancelled) setBodegasLoading(false);
         });
@@ -426,10 +508,79 @@ function ProductosContent() {
     return () => {
       cancelled = true;
     };
+  }, [metaReloadKey]);
+
+  const retryMeta = useCallback(() => {
+    setBodegasError(false);
+    setBodegasLoading(true);
+    setCategoriasLoading(true);
+    setMetaReloadKey((k) => k + 1);
   }, []);
 
-  /* ---- Carga de productos: solo depende de la colección (el filtrado es local) ---- */
   useEffect(() => {
+    try {
+      setIsAuthenticated(Boolean(localStorage.getItem("token")));
+    } catch {
+      setIsAuthenticated(false);
+    }
+  }, []);
+
+  /* ---- Selector de colecciones ----
+     El modal se DERIVA de la URL: se muestra siempre que no haya una colección válida
+     (entrada directa, link a /productos, volver desde otra página...) salvo que la persona
+     lo haya cerrado con "Ver todo el catálogo". Al haber una colección elegida, esas marcas
+     se limpian, así que al volver a /productos sin colección vuelve a salir. */
+  const selectedBodega = useMemo(
+    () => bodegas.find((b) => b.id === bodega) || null,
+    [bodegas, bodega]
+  );
+
+  const bodegasReady = !bodegasLoading && bodegas.length > 0;
+  const bodegaInvalida = !!bodega && bodegasReady && !selectedBodega;
+  const sinColeccion = !bodega || bodegaInvalida;
+  const selectorOpen = manualOpen || (bodegasReady && sinColeccion && !dismissed);
+
+  // Si las colecciones no cargaron (error o vacío) no hay nada que elegir: se muestra el catálogo completo
+  const bodegasUnavailable = !bodegasLoading && bodegas.length === 0;
+
+  // Los productos solo se piden cuando se sabe QUÉ pedir (evita bajar todo el catálogo detrás del modal)
+  const canLoadProducts = (!!bodega && !bodegaInvalida) || viewAll || bodegasUnavailable;
+
+  // Con una colección válida elegida se limpian las marcas: la próxima vez sin colección, abre
+  useEffect(() => {
+    if (bodega && !bodegaInvalida) {
+      setDismissed(false);
+      setViewAll(false);
+    }
+  }, [bodega, bodegaInvalida]);
+
+  // Una colección inexistente en la URL se limpia (y el modal queda abierto por sinColeccion)
+  useEffect(() => {
+    if (bodegaInvalida) updateParams({ coleccion: null });
+  }, [bodegaInvalida, updateParams]);
+
+  const closeSelector = useCallback(() => {
+    setManualOpen(false);
+    if (!bodega) {
+      setDismissed(true);
+      setViewAll(true);
+    }
+  }, [bodega]);
+
+  const chooseBodega = useCallback(
+    (b: Bodega) => {
+      setManualOpen(false);
+      if (!bodega) setDismissed(true); // evita que el modal siga visible hasta que la URL se actualice
+      // Las categorías dependen de la colección: se limpian al cambiar
+      updateParams({ coleccion: b.id, cat: null, sub: null, subsub: null });
+    },
+    [bodega, updateParams]
+  );
+
+  /* ---- Carga de productos: depende de la colección (el filtrado es local) ---- */
+  useEffect(() => {
+    if (!canLoadProducts) return; // se mantiene el skeleton debajo del modal sin descargar nada
+
     let cancelled = false;
     const key = bodega || "all";
     const hit = memProducts.get(key);
@@ -449,8 +600,10 @@ function ProductosContent() {
       };
     }
 
-    const req = bodega ? obtenerProductosPorBodega(bodega) : obtenerProductos();
-    withTimeout(req, FETCH_TIMEOUT)
+    fetchWithRetry(
+      () => (bodega ? obtenerProductosPorBodega(bodega) : obtenerProductos()),
+      () => cancelled
+    )
       .then((list) => {
         if (cancelled) return;
         const arr = Array.isArray(list) ? list : [];
@@ -472,55 +625,7 @@ function ProductosContent() {
     return () => {
       cancelled = true;
     };
-  }, [bodega, reloadKey]);
-
-  useEffect(() => {
-    try {
-      setIsAuthenticated(Boolean(localStorage.getItem("token")));
-    } catch {
-      setIsAuthenticated(false);
-    }
-  }, []);
-
-  /* ---- Selector de colecciones ----
-     El modal se DERIVA de la URL: se muestra siempre que no haya una colección válida
-     (entrada directa, link a /productos, volver desde otra página...) salvo que la persona
-     lo haya cerrado con "Ver todo el catálogo". Al haber una colección elegida, esa marca
-     de cierre se limpia, así que al volver a /productos sin colección vuelve a salir. */
-  const selectedBodega = useMemo(
-    () => bodegas.find((b) => b.id === bodega) || null,
-    [bodegas, bodega]
-  );
-
-  const bodegasReady = !bodegasLoading && bodegas.length > 0;
-  const bodegaInvalida = !!bodega && bodegasReady && !selectedBodega;
-  const sinColeccion = !bodega || bodegaInvalida;
-  const selectorOpen = manualOpen || (bodegasReady && sinColeccion && !dismissed);
-
-  // Con una colección válida elegida se limpia el "cerrado": la próxima vez sin colección, abre
-  useEffect(() => {
-    if (bodega && !bodegaInvalida) setDismissed(false);
-  }, [bodega, bodegaInvalida]);
-
-  // Una colección inexistente en la URL se limpia (y el modal queda abierto por sinColeccion)
-  useEffect(() => {
-    if (bodegaInvalida) updateParams({ coleccion: null });
-  }, [bodegaInvalida, updateParams]);
-
-  const closeSelector = useCallback(() => {
-    setManualOpen(false);
-    if (!bodega) setDismissed(true);
-  }, [bodega]);
-
-  const chooseBodega = useCallback(
-    (b: Bodega) => {
-      setManualOpen(false);
-      if (!bodega) setDismissed(true); // evita que el modal siga visible hasta que la URL se actualice
-      // Las categorías dependen de la colección: se limpian al cambiar
-      updateParams({ coleccion: b.id, cat: null, sub: null, subsub: null });
-    },
-    [bodega, updateParams]
-  );
+  }, [bodega, reloadKey, canLoadProducts]);
 
   /* ---- Búsqueda con debounce (sincronizada con ?q=) ---- */
   const [searchInput, setSearchInput] = useState(q);
@@ -729,8 +834,15 @@ function ProductosContent() {
     [categoriasFiltradas, openCatId]
   );
   const hasFilters = !!(q || categoria || subcategoria || subsubcategoria);
-  // Con una categoría en la URL esperamos a que carguen las categorías antes de filtrar
-  const showSkeleton = loading || (!!categoria && categoriasLoading);
+
+  // Los productos YA NO esperan a las categorías. Solo se mantiene el skeleton si hay un
+  // filtro de categoría en la URL, las categorías aún no llegan y todavía no hay nada que mostrar
+  // (evita el parpadeo de "Sin resultados" mientras se resuelve la jerarquía de categorías).
+  const waitingCategorias =
+    !!(categoria || subcategoria || subsubcategoria) &&
+    categoriasLoading &&
+    productosFiltrados.length === 0;
+  const showSkeleton = loading || waitingCategorias;
 
   /* ---- Lista de subcategorías (compartida por el dropdown desktop y el táctil) ---- */
   const renderSubItems = (cat: any, withAll: boolean) => (
@@ -780,6 +892,7 @@ function ProductosContent() {
           bodegas={bodegas}
           loading={bodegasLoading}
           selectedId={bodega}
+          compact={compact}
           onSelect={chooseBodega}
           onClose={closeSelector}
         />
@@ -789,7 +902,13 @@ function ProductosContent() {
         aria-hidden={selectorOpen}
         className="mx-auto w-full max-w-7xl flex-1 px-3 py-6 sm:px-5 sm:py-15"
       >
-        <div className="animate-in fade-in slide-in-from-bottom-4 duration-700 motion-reduce:animate-none">
+        <div
+          className={
+            compact
+              ? ""
+              : "animate-in fade-in slide-in-from-bottom-4 duration-700 motion-reduce:animate-none"
+          }
+        >
           {/* Header con la colección seleccionada */}
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
@@ -810,6 +929,16 @@ function ProductosContent() {
               >
                 <span className="material-icons-round text-lg">swap_horiz</span>
                 {selectedBodega ? "Cambiar colección" : "Seleccionar colección"}
+              </button>
+            )}
+            {bodegasError && (
+              <button
+                type="button"
+                onClick={retryMeta}
+                className="flex items-center gap-2 rounded-xl border border-[#e8c862]/50 bg-[#e8c862]/10 px-4 py-2 text-sm font-medium text-[#e8c862] transition-all hover:bg-[#e8c862]/20 active:scale-95"
+              >
+                <span className="material-icons-round text-lg">refresh</span>
+                Reintentar colecciones
               </button>
             )}
           </div>
@@ -1007,7 +1136,9 @@ function ProductosContent() {
           ) : (
             <>
               <div
-                className={`${GRID_CLS} animate-in fade-in duration-500 motion-reduce:animate-none`}
+                className={`${GRID_CLS} ${
+                  compact ? "" : "animate-in fade-in duration-500 motion-reduce:animate-none"
+                }`}
               >
                 {paginatedProducts.map((p: any, index: number) => (
                   <ProductoCard
@@ -1083,9 +1214,10 @@ function ProductosContent() {
 }
 
 export default function ProductosPage() {
-  // useSearchParams necesita Suspense en el App Router para que el build no falle
+  // useSearchParams necesita Suspense en el App Router para que el build no falle.
+  // El fallback ya no es null: evita pantalla completamente vacía mientras hidrata.
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<div className="min-h-[100dvh] bg-black" aria-busy="true" />}>
       <ProductosContent />
     </Suspense>
   );

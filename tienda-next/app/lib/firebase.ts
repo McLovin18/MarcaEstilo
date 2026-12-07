@@ -2,7 +2,7 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 
 import { getAuth } from "firebase/auth";
-import { getFirestore, enableIndexedDbPersistence, CACHE_SIZE_UNLIMITED } from "firebase/firestore";
+import { initializeFirestore, getFirestore, memoryLocalCache } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 
 const firebaseConfig = {
@@ -19,20 +19,22 @@ const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export { app };
 
 export const auth = getAuth(app);
-export const db = getFirestore(app);
-export const storage = getStorage(app);
 
-// Habilitar persistencia offline para Firestore
-if (typeof window !== "undefined") {
-  enableIndexedDbPersistence(db, {
-    cacheSizeBytes: CACHE_SIZE_UNLIMITED,
-  }).catch((err) => {
-    if (err.code === "failed-precondition") {
-      console.log("[Firebase] Múltiples pestañas abiertas, persistencia no disponible");
-    } else if (err.code === "unimplemented") {
-      console.log("[Firebase] El navegador no soporta IndexedDB");
-    } else {
-      console.error("[Firebase] Error al habilitar persistencia:", err);
-    }
-  });
-}
+/**
+ * Firestore configurado para WebViews de iOS (navegador de Instagram, Facebook, Safari):
+ * - Long polling: el streaming WebChannel se bufferiza o se cuelga en WKWebView.
+ * - Caché en memoria: IndexedDB puede bloquearse sin avisar y dejar las consultas colgadas.
+ */
+export const db = (() => {
+  try {
+    return initializeFirestore(app, {
+      localCache: memoryLocalCache(),
+      experimentalForceLongPolling: true,
+    });
+  } catch {
+    // Ya estaba inicializado (HMR en desarrollo): se reutiliza la instancia existente
+    return getFirestore(app);
+  }
+})();
+
+export const storage = getStorage(app);
