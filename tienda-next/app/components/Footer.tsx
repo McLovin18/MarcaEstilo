@@ -123,14 +123,16 @@ const Footer: React.FC = () => {
               <div className={styles.ftBadgeDot} />
               Hecho en Ecuador
             </div>
-            <a
-              href="https://www.instagram.com/hector.cobena/"
-              target="_blank"
-              rel="noreferrer"
-              className={styles.ftDevLink}
-              onClick={() => trackLinkClick().catch(console.error)}
-            >
-              Desarrollado por Héctor Cobeña
+                <a
+                  itemProp="url"
+                  href="https://nexel-ec.vercel.app/proyectos/pagina-web-marca-estilo"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.devLink}
+                  title="Caso de éxito: Tienda virtual Marca Estilo desarrollada por Nexel"
+                  onClick={track}
+                >
+              Desarrollado por Nexel
             </a>
           </div>
         </div>
