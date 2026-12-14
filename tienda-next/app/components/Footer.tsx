@@ -28,6 +28,16 @@ const Footer: React.FC = () => {
   const pathname = usePathname();
   const { trackLinkClick } = useTracking();
 
+    // El tracking nunca debe bloquear la navegación del enlace
+  const track = () => {
+    try {
+      Promise.resolve(trackLinkClick()).catch(console.error);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+
   const showWhatsAppFloating = pathname && !pathname.startsWith("/admin");
 
   return (
