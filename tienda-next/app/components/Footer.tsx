@@ -135,7 +135,7 @@ const Footer: React.FC = () => {
             </div>
                 <a
                   itemProp="url"
-                  href="https://nexel-ec.vercel.app/proyectos/pagina-web-marca-estilo"
+                  href="https://www.nexelworks.com/proyectos/pagina-web-marca-estilo"
                   target="_blank"
                   rel="noopener noreferrer"
                   className={styles.devLink}
